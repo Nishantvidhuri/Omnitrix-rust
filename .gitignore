@@ -1,0 +1,19 @@
+# Your own pictures and sounds: the Studio writes them into these files. Keep them out of the repository.
+/studio/project.json
+/studio/draft.json
+/studio/youtube/
+/project-before-*.json
+/app/src/sprites.rs
+/app/src/clips.rs
+/app/icon.png
+/app/icon.wp2icon
+/soundpack/*.bin
+/soundpack/BUILT*
+/dist/
+*.wp2app
+
+# Builds
+target/
+.venv/
+__pycache__/
+.DS_Store

@@ -1,0 +1,182 @@
+# Firmwares
+
+A firmware is the stock `app.bin` of one or more watch models patched with a stub, labelled on the About page.
+The core all firmwares share lives in `fw/` and `src/wp2apps/`; what makes a firmware itself lives in
+`firmwares/<name>/`. The folder name is the firmware's name: About shows `<version>-<name>` (lowercase letters and
+digits, at most 19 characters with the version).
+figOS is the exception: it is built and released by the fmctools/figOS fork (`boards/wp2/firmware`, its own
+release workflow), which uses this repository as a submodule and its `scripts/publish-fmc`.
+
+```text
+fw/wp2-core/        shared no_std logic (host-tested)
+fw/wp2-stub/        lib: the WP2 stub's hooks and modules, StubHeader and the stock set HEADER
+fw/wp2-loader/      the loader, the same for every firmware
+src/wp2apps/        firmware.py (patcher, stock addresses), aboutlabel.py, build.py (reads firmware.toml)
+firmwares/<name>/
+  firmware.toml     the models it builds and how
+  wp2-stub/         a bin crate: puts a StubHeader in .header
+  wp3-stub/         Watch 3 Pro stub crate, if the firmware has that model
+```
+
+## firmware.toml
+
+```toml
+out = "target"           # optional; default target/<name>/
+
+[wp2]                    # Watch Pro 2, stock 1.0.0.73
+stub = "fmc-wp2-stub"    # cargo package of the stub binary
+weak = 350               # optional: a fourth vibration level, permille
+motor = 700              # optional: stock vibrations at this share
+drop_views = ["calc_view"]  # optional: stock views (by name) that close themselves at once (needs gone_view)
+keep_widgets = [0x19]    # optional: the only stock widgets (wgt_reg ids) left; the other slots are cleared
+empty_res_e = true       # optional, with --ota: res_e (Exercise videos) as an empty SDFS, so the watch erases it
+quiet_hog = true         # optional: no "run time" printk from PendSV (figOS)
+blob = "target/x.bin"    # optional: a file put on NOR at blob_at, after app.bin, read in place (figOS's fonts)
+blob_at = 0x10270000
+nand2 = true             # optional: the rest of res_e is /NAND2:, a FAT volume the stub mounts (below)
+res_e = { "L.pkg" = "target/loader.wp2app" }  # optional: files packed as SDFS into res_e, read via /NAND:E/<name> (figOS: S.pkg)
+emoji = "fw/emoji/twemoji.png"  # optional: built-in emoji (docs/emoji.md)
+
+[wp3]                    # Watch 3 Pro, stock 1.0.1.77
+stub = "fmc-wp3-stub"
+```
+
+Unknown keys are refused. A model whose stock image is missing from cmf-watch-utils is skipped with a note.
+
+## Build
+
+```bash
+make fw FIRMWARE=<name>          # loader + firmwares/<name>: <out>/app-<model>.bin, <out>/<model>-stub.bin
+make fw-ota FIRMWARE=<name>      # also <out>/fw-<model>.bin (VERSION_CODE=0x10003)
+uv run --locked wp2apps build firmwares/<name> [--ota]   # the firmware alone (inside nix-shell -p llvm)
+```
+
+Cargo runs from `fw/` (`fw/.cargo/config.toml`: target, link script, `fw/target`); the workspace root is the
+repository's `Cargo.toml`, so `firmwares/*/wp2-stub` and `firmwares/*/wp3-stub` are members without listing them.
+
+## A new firmware
+
+1. `mkdir firmwares/<name>` with a `firmware.toml`.
+2. Its stub: a bin crate in `firmwares/<name>/wp2-stub` depending on `fw/wp2-stub`. The whole stub of FMC is
+
+   ```rust
+   #![no_std]
+   #![no_main]
+
+   #[unsafe(link_section = ".header")]
+   #[used]
+   static HEADER: wp2_stub::StubHeader = wp2_stub::HEADER;
+   ```
+
+   A firmware replaces hooks with its own code: `StubHeader { applist_layout: my_layout, ..wp2_stub::HEADER }`.
+   Code more than one firmware needs goes into `fw/wp2-stub`, not next to the firmware.
+3. A patch to the stock image outside the stub goes into `src/wp2apps/firmware.py` (core) and gets a key in
+   `firmware.toml` (`build.KEYS`).
+
+## Deleted stock apps (Cinder)
+
+See [Cinder storage](cinder-storage.md) for partition sizes, QEMU results and rollback limits.
+
+Cinder hides the stock rows outside `KEEP` and deletes those apps: `drop_views` gives every view of a deleted app the
+stub's `gone_view` proc (header version 7, `view::wp2_gone_view`), which pops the view again at once whatever opened
+it (a launch function, a popup, a shortcut); `keep_widgets` clears the registry slots of their widgets; and the
+stub's `cards_read` (`card::wp2_cards_read`) drops those widgets and the view cards of deleted views as the pager
+reads the card list, so no placeholder and no dead page shows. `res_e` ships res_e with only the App Loader in it (below): the OTA image
+is 18 MB instead of 57 MB and the watch overwrites the 59 MB of Exercise videos. res_e goes out with a version made from its content (`firmware.res_e_version`) and Cinder's app.bin expects the same: app.bin checks each resource partition's version against its own table at boot, and the installer writes only a file whose version differs from the running app's table (docs/recon.md). The code of the deleted apps stays in
+`app.bin`, unreachable. Findings: docs/recon.md "Cinder: deleted stock apps".
+
+`nand2 = true` (Ember, Cinder) turns the rest of res_e into `/NAND2:`, a 48 MiB FAT volume for the apps, with nothing to do for
+the user: FatFs volume 3 is named `NAND2`, and the stub (37, `nand2.rs`) mounts it at the face's first load, makes the
+FAT when there is none, and moves every app slot's file (`<slot>.pkg`, `.dat`, `.wgt`, `.psh`, `.own`, `<slot>_<name>`)
+from `/NAND:/wp2apps` to `/NAND2:/wp2apps`. From then on installs, data and widgets live there (`layout::apps_dir`,
+`StubRam::volume`). A file is deleted only after its copy is whole, so a reset in the move costs nothing: the next boot
+goes on. The loader (`L.pkg`), shell and settings files stay on `/NAND:`.
+
+An older App Loader would look for the apps on `/NAND:`, so such a firmware carries its own (`res_e = { "L.pkg" = … }`):
+the stub puts it in place of an installed one with a lower package version, or of none. That version is 3: 2 came with
+the volume, 3 with the hour format (`loader_version` in `scripts/build-fw`); raise it when the firmware needs a newer loader. One with the same or a
+higher version, from the store, stays.
+
+Stub 37 was Ember's alone and 38 every other firmware's, without the volume: a loader asks `layout::has_volume(version)`
+(37, or 39 and later) before it reads `StubRam::volume`.
+
+`wp2apps volume` tells the state: `none` (no volume in this firmware), `mounted`, `blocked` (res_e's SDFS reaches past
+the volume's start at 16 MiB, the stock's or FMC's videos: never touched), `blank` (it would not mount) or `pending` (a
+copy failed, the next boot goes on). Flashing the stock or FMC writes the videos over the volume: the apps on it are
+gone, and the next Ember or Cinder makes a new, empty one. Findings: docs/recon.md "res_e as a second FAT volume"; e2e:
+tests/test_nand2_e2e.py.
+
+## Interactive back swipe (Cinder)
+
+In Cinder a right drag that starts at the left edge moves the stock view with the finger (header version 8,
+`gesture: Some(&swipe::GESTURE)`): let go past 130 px and the view slides out and gets the stock back key, else it
+slides back. `wp2apps firmware` points the literal the stock registers its gesture callbacks with at the stub's
+table; every other gesture goes to the stock's callbacks. A right flick from mid-screen still pops at once, as in the
+stock. Findings: docs/recon.md "Cinder: interactive back swipe"; e2e: tests/test_cinder_swipe_e2e.py.
+
+## Stock app list
+
+The stub's `applist::app_rows(data, keep)` (a firmware's own `applist_layout`, as Cinder's) puts a row per installed
+app at the top of the stock list and hides the stock rows whose index is not in `keep`. A tap starts the app through
+the loader (`StubRam.launch` with `LAUNCH_BACK`); when it ends the loader pops back to the list. The 25 stock rows,
+1.0.0.73, in order:
+
+0 Exercise, 1 Exercise Records, 2 Heart Rate, 3 Blood Oxygen, 4 Active Score, 5 Activity, 6 Sleep, 7 Stress,
+8 Cycles, 9 World clock, 10 Reminder, 11 Phone Call, 12 Music, 13 Camera Remote, 14 Weather, 15 Breathing,
+16 Voice Assistant, 17 Stopwatch, 18 Timers, 19 Alarms, 20 Calculator, 21 Calendar, 22 Flashlight, 23 Find My Phone,
+24 Settings.
+
+Grid View (Settings > App view, the stock waterfall style) has the same 25 icons in the same order:
+`applist::grid_apps(data, keep)` (a firmware's own `applist_grid_layout`) puts an icon per installed app first and
+hides the stock icons not in `keep`.
+
+Watch 3 Pro (FMC, stub 21): the List style always shows a row per installed app first, with its package icon and its
+name as a title (`word-guess` as "Word Guess"), in the phone's order (`docs/app-order.md`), then the "Apps" row (the
+loader's menu), then every stock row; no stock row is hidden. A tap starts the app and its end comes back to the list
+as above (a loader with the Watch 3 Pro back pop, `model.view_pop`; an older one leaves the app's last frame until a
+right swipe). The rows follow installs, removes and order changes at the next open of the list. Grid View keeps the
+single "Apps" icon (`docs/recon.md`, "Watch 3 Pro (1.0.1.77): a row per app").
+
+Release: FMC and Cinder go through `.github/workflows/fmc-release.yml` and `scripts/publish-fmc`. Cinder is the model
+`cinder` there, firmware only (it takes the Watch Pro 2 App Loader): one FMC record of kind `custom` (FMC Companion
+offers only the newest `patched` record, so FMC users are never offered Cinder), its id in the repository variable
+`FMC_LIVE_PATCHED_CINDER`, tags `cinder-stub-vN`, a concurrency group of its own.
+
+## Ember
+
+A copy of Cinder (the same deleted stock apps, app rows, back swipe, open animation, page dots) with figOS's look on
+the stock LVGL, without figOS's own renderer. Three hooks of header version 19, one of 20 and one of 21:
+
+- `shade: Some(shade::wp2_shade)`: our quick settings are view 1 in place of the stock control centre. The stock still
+  pulls the view down and puts it away. Tiles: brightness (five levels, then automatic), flashlight, do not disturb,
+  find my phone, always-on display, settings. A tap on the battery turns power saving on (the stock asks first) or off.
+  Taps move as in figOS, through LVGL's own transitions and animations: 100 ms down, 250 ms to the new state, for the
+  corners, the colors, the brightness level and the line of text. Only the tile that changes is drawn again.
+- `font_open: Some(font::wp2_font_open)` and `fonts = "fw/fonts"` in `firmware.toml`: the stock's text fonts
+  (`font18M` to `font48R`, those the stock opens, and `sans32`, messages) in Google Sans, for the stock, the App Loader and apps alike.
+  The build takes the stock's files out of the stock image, puts our letters into them (`src/wp2apps/bitfont.py`) and
+  ships them as res_e, where Cinder has nothing and the stock its Exercise videos; the hook opens a font there first and
+  the stock's file when there is none. Google Sans Flex has the Latin letters, Google Sans (both SIL OFL 1.1) Cyrillic,
+  Greek, Hebrew, Thai and what else Flex lacks. Arabic, Devanagari, Chinese, Japanese, Korean and the big digits
+  (`num*`) stay the stock's. `scripts/font-bake FIGOS GOOGLESANS` draws `fw/fonts` and the quick settings' own font and icons again.
+- `accent: Some(&accent::HOOKS)`: the stock's orange is the user's accent, in figOS's soft tones (docs/accent-color.md
+  "Ember: the whole system"). The App Loader answers apps in the same tones.
+- `scroll_bar: Some(&scrollbar::HOOKS)`: figOS's scroll bar at 3 o'clock (`fw/wp2-core/src/scrollbar.rs`) in place of
+  the look of the stock's `jx_scroll_bar`, so every list has it: the stock's, the App Loader's and the apps'. It fades in
+  and out, and the thumb gets shorter when a list is pulled past its end. The widget itself stays the stock's
+  (docs/recon-lvgl.md `jx_scroll_bar`).
+- `slot_frame: Some(frame::wp2_slot_frame)`: in the watch face editor ("Function") a slot has figOS's dashes in the
+  accent in place of the face's own red frame, a circle or a rectangle as that frame is (`fw/wp2-core/src/dashes.rs`,
+  docs/recon.md "Face slots").
+
+Release: as Cinder's, with the model `ember`, the variable `FMC_LIVE_PATCHED_EMBER` and tags `ember-stub-vN`, but by hand
+only: neither a push nor the model `all` drafts it. Findings: docs/recon.md "Quick
+settings"; e2e: tests/test_ember_e2e.py.
+
+## Page dots (Cinder)
+
+While the face and its card pages move, and 2 s after, a dot per page shows at 6 o'clock over them (header version 16,
+`post: Some(dots::wp2_post)`), as figOS's `fig_page_indicator`: a dark band along the rim, faint dots, a bright one that
+stretches between two pages. `wp2apps firmware` points the view manager's one call of the composer's post at the stub,
+which adds a layer. With one page (no cards) there are none. Findings: docs/recon.md "Page dots"; e2e:
+tests/test_cinder_dots_e2e.py.

@@ -1,0 +1,24 @@
+[package]
+name = "xenoshift"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+cmf-wp2-app = { path = "../sdk/sdk/cmf-wp2-app", features = ["lent-file-buffer"] }
+cmf-wp2-ui = { path = "../sdk/sdk/cmf-wp2-ui" }
+
+[[bin]]
+name = "xenoshift"
+bench = false
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = "z" # the busiest steps of drawing are inlined by hand (view.rs)
+lto = true
+codegen-units = 1
+
+[workspace]
