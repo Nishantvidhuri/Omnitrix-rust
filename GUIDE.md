@@ -2,7 +2,7 @@
 
 How the watch was opened up for custom apps, how Xenoshift is built and installed, and what is inside the files.
 
-Written in December 2026. Every build gets the next version number, written as `N` here.
+Written on 30 December 2026 for **Xenoshift v195**. Version numbers go up with every build.
 
 **Contents**
 
@@ -88,7 +88,7 @@ You only do this once.
 5. Keep the tab open and in front. Don't refresh it, and leave the watch on the charger next to the Mac.
 6. The watch restarts by itself. The screen can stay dark for a while. Don't press anything.
 
-**How to check it worked:** **Settings > About** shows a version ending in **`-fmc`**, and FMC says **patched firmware (stub …)**. Ours got stub 32.
+**How to check it worked:** **Settings > About** shows a version ending in **`-fmc`**, and FMC says **patched firmware (stub …)**. This watch got stub 32.
 
 **What happens during this step**
 
@@ -110,28 +110,31 @@ The loader is a file in the watch's storage, not a part of the firmware. That's 
 
 ## 6. Step 3: install Xenoshift and its sounds
 
-Build your own files first ([section 8](#8-making-your-own-version-in-the-studio)). They land in `dist/`. **The order matters.**
+For v195 there are six files, in the same folder as this guide. **The order matters.**
 
 | Order | File | Then open **Custom Apps > xenoshift** and wait for |
 |---|---|---|
-| 1 | `sounds-vN.wp2app` | **SOUNDS SAVED** |
-| 2 | `aliens-vN.wp2app` | **ALIENS 1 SAVED** |
-| 3 | `aliens2-vN.wp2app` | **ALIENS 2 SAVED** |
-| 4 | `aliens3-vN.wp2app` | **ALIENS 3 SAVED** |
-| 5 | `shapes-vN.wp2app` | **SHAPES SAVED** |
-| 6 | `omnitrix-vN.wp2app` | The default screen |
-
-Files 1 to 4 only exist if you added sounds that need them. With the sample content you install only `shapes` and `omnitrix`.
+| 1 | `1-sounds-v104.wp2app` | **SOUNDS SAVED** |
+| 2 | `2-aliens-v111.wp2app` | **ALIENS 1 SAVED** |
+| 3 | `3-aliens2-v118.wp2app` | **ALIENS 2 SAVED** |
+| 4 | `4-aliens3-v140.wp2app` | **ALIENS 3 SAVED** |
+| 5 | `5-shapes-v188.wp2app` | **SHAPES SAVED** |
+| 6 | `6-omnitrix-v195.wp2app` | The green default screen |
 
 **For each file**
 
 1. Turn off your phone's Bluetooth and connect the watch on <https://fmc.tools>.
 2. In the panel of the connected watch, click **Developer**, then **Pick a file**.
-3. Choose the file in the `dist` folder.
+3. Press **Cmd + Shift + G**, paste the folder's path, and choose the file:
+
+   ```text
+   ~/Documents/Omnitrix-Watch
+   ```
+
 4. Click **Install** and wait until it finishes.
 5. Open **Custom Apps > xenoshift** on the watch before you install the next file.
 
-All the files show up as "xenoshift", and each replaces the one before it. That's intended: [section 12](#12-why-there-are-several-sound-files) explains why.
+All six files show up as "xenoshift", and each replaces the one before it. That's intended: [section 12](#12-why-there-are-several-sound-files) explains why.
 
 **Optional: use it as the watch face.** In **Custom Apps**, long-press **xenoshift** and turn on **Watch face**.
 
@@ -153,14 +156,14 @@ All the files show up as "xenoshift", and each replaces the one before it. That'
 | Aliens | Tap | The alien transforms, then its own voice plays |
 | Aliens | Press the crown | Back to the default screen |
 | Transformed alien | Tap, or press the crown | The cooldown sound plays and the screen blinks red |
-| Alien picker | Hit the screen with your palm | Transforms into the alien, like a tap. The palm has to land on the screen, so moving your hand does nothing. Needs an App Loader that shares the motion sensor (the sample motion app in `sdk/sdk/examples/motion-probe` shows whether yours does) |
+| Alien picker | Hit the screen with your palm | Transforms into the alien, like a tap. The palm has to land on the screen, so moving your hand does nothing. Needs an App Loader that shares the motion sensor (check with the slamtest app) |
 | Default screen or a transformed alien | Turn the crown one way, back, and one way again, without a long pause | Secretly arms the self-destruct prank (two short buzzes) or switches it off (one long buzz). The screen does not change. When anyone then chooses an alien, it starts at once, without the transformation: a 10-second countdown with a voice and a shrinking red ring, then **JUST KIDDING**. Only a crown press stops it early |
-| Transformed alien | Just watch | Every alien has its own buzz. If you add your own GIF animations, they play here and stay inside the ring. From 8 in the evening to 6 in the morning, only the eyes stay after 5 seconds |
+| Transformed alien | Just watch | Every alien has its own buzz, and its eyes glow now and then (not Spidermonkey's). Big Chill plays the ice animation, Echo Echo splits into three with turning circles, slime pours over Goop and drains again, Jetray flies past again and again, Humungousaur grows, Chromastone grows out of a glowing gem and lightning shoots out of Brainstorm's head a galaxy turns behind Alien X, and Spidermonkey shoots a web from his tail. The animations stay inside the ring. From 8 in the evening to 6 in the morning, only the eyes stay after 5 seconds |
 | Red screen | Tap, or press the crown | The green ring spreads, back to normal |
 
-**Maps** shows the next turn and a route map from the Vela app on an Android phone. Get it from [its releases page](https://github.com/arunk140/esp32-vela/releases/latest); the normal Vela app can't talk to the watch. On the phone, allow **Nearby devices**, then open **Settings > Nav device**, pick the watch and turn on **Show navigation on the watch**. Turn the crown to zoom, drag to look around, press the crown to leave. iPhones are not supported. The way the phone and the watch talk comes from Vela Nav by arunk140 (MIT licence); see `app/src/maps.rs`.
+**Maps** shows the next turn and a route map from the Vela app on an Android phone (github.com/arunk140/esp32-vela: allow Nearby devices, then Settings, Nav device, pick the watch and turn on "Show navigation on the watch"). It is part of Xenoshift since v195, so Vela Nav is no longer needed on the watch. Turn the crown to zoom, drag to look around, press the crown to leave. iPhones are not supported. The way the phone and the watch talk comes from Vela Nav by arunk140 (MIT licence); see `app/src/maps.rs`.
 
-Without a tap, a transformed alien stays for the time set in the Studio, 10 seconds by default. The red screen lasts 20 seconds and then turns green by itself.
+Without a tap, a transformed alien stays for the time set in the Studio, 10 seconds in v195. The red screen lasts 20 seconds and then turns green by itself.
 
 **Opened as an app or used as the watch face?**
 
@@ -203,7 +206,7 @@ On the charger, the watch's own charging pop-up is closed and an Omnitrix one op
 The Studio is a page that runs only on your Mac. Start it with:
 
 ```bash
-./studio.sh
+~/Documents/xenoshift-watch/studio.sh
 ```
 
 Then open <http://localhost:4173>.
@@ -360,7 +363,7 @@ So a sounds file is really a **small helper app**:
 | `aliens` | `aliens.bin` and `aliens.id` |
 | `aliens2` | `aliens2.bin` and `aliens2.id` |
 | `aliens3` (alien voices that did not fit, and the self-destruct voices) | `aliens3.bin` and `aliens3.id` |
-| `shapes` (the transformation sound, the aliens' black shapes, the menu's icons and the reminders' pictures) | `extra.bin` and `extra.id` |
+| `shapes` (the transformation sound, and the aliens' black shapes with smooth edges) | `extra.bin` and `extra.id` |
 
 **How do the right files find each other?** Each ID is calculated from the sounds. Xenoshift knows the IDs it was built with. If one is missing or different, it shows **NO SOUNDS** and names the file.
 
@@ -424,8 +427,7 @@ Your volume and brightness are kept in a small save file. They survive updates.
 | **It still can't find it** | Forget the watch in the Mac's Bluetooth settings, quit Chrome completely and restart the watch |
 | **NO SOUNDS** | Install the file it names, open it until it says **SAVED**, then install `omnitrix` again |
 | **NOT SAVED** | Tap to try again. If it keeps failing, storage may be full, so remove apps you don't use |
-| **NO ALIENS** | Install the shapes file, wait for **SHAPES SAVED**, then install `omnitrix` again |
-| **MAPS stays on WAITING FOR YOUR PHONE** | Allow **Nearby devices** for the Vela app, turn on **Show navigation on the watch** in it, and close the FMC page in Chrome |
+| **Xenoshift says NO ALIENS** | Install the shapes file, wait for **SHAPES SAVED**, then install omnitrix again |
 | **An old sound still plays** | Check the version FMC showed. The newest `omnitrix` file must be installed last |
 | **Too big for the watch** | Remove an alien or use shorter sounds |
 | **A YouTube sound won't load** | Check that the video is public and not live. If all videos fail, update the tool with the command below |
@@ -436,34 +438,29 @@ Your volume and brightness are kept in a small save file. They survive updates.
 Update the YouTube tool:
 
 ```bash
-studio/.venv/bin/pip install -U yt-dlp yt-dlp-ejs
+~/Documents/xenoshift-watch/studio/.venv/bin/pip install -U yt-dlp yt-dlp-ejs
 ```
 
 ## 16. Folder map
 
+Everything is in `~/Documents/xenoshift-watch`.
+
 | Path | What it is |
 |---|---|
-| `setup.sh` | Prepares a fresh copy. The other scripts run it by themselves |
-| `studio.sh`, `studio/` | The Studio page and its small server |
-| `studio/project.json` | Your pictures, sounds and settings, made by the Studio. Git ignores it. **Back it up yourself** |
-| `studio/*.py` | Turn GIFs into the small animations the watch can play |
+| `install-v195/` | The files to install, numbered |
+| `dist/` | The newest builds. Older ones are in `dist/old/` |
+| `studio/` | The Studio page and its small server |
+| `studio/project.json` | Your pictures, sounds and settings. **Back this up** |
+| `project-before-….json` | Copies from before bigger changes |
 | `app/src/main.rs` | The main loop: events, drawing and sound |
 | `app/src/logic.rs` | The rules: what a tap, turn or press does |
-| `app/src/view.rs` | Drawing the face and the picker |
-| `app/src/alive.rs`, `chill.rs`, `echo.rs`, `jet.rs`, `storm.rs` | The aliens' animations |
-| `app/src/slam.rs`, `boom.rs` | The slam and the self-destruct prank |
-| `app/src/dial.rs`, `disk.rs`, `tools.rs`, `settings.rs` | The menu, its tools and the settings |
-| `app/src/maps.rs`, `pin.rs` | The maps |
-| `app/src/phone.rs`, `calls.rs` | Messages, song names and calls |
-| `app/src/water.rs`, `power.rs` | The reminders and the charging screen |
+| `app/src/view.rs` | Drawing |
 | `app/src/sound.rs` | Sound decoding and the built-in sounds |
-| `app/src/sprites.rs`, `clips.rs` | Made by the Studio. Git ignores them |
-| `studio/sample.json` | The sample creatures a fresh copy starts with |
-| `studio/reminders.py` | Draws the pictures of the two reminders |
-| `tools/` | A pretend phone, so the maps work in the simulator |
+| `app/src/sprites.rs`, `clips.rs` | Made by the Studio. Don't edit them |
 | `soundpack/` | The helper app that saves sounds on the watch |
 | `sdk/` | The watch app kit, with its simulator and documents |
-| `dist/` | Your builds. Git ignores them |
+| `ringtest/`, `build-ring.sh` | The ring test, and the old ring file. No longer used |
+| `arcade/`, `rimshot/`, `speedtest/` | Separate apps: the crown games and the storage test |
 | `build.sh`, `build-sounds.sh` | Build without the Studio page |
 | `simulate.sh` | Opens the simulator |
 
@@ -485,6 +482,3 @@ studio/.venv/bin/pip install -U yt-dlp yt-dlp-ejs
 - FMC site: <https://fmc.tools>
 - FMC firmware page: <https://fmc.tools/firmware>
 - The watch app kit: <https://github.com/fmctools/cmf-watch-sdk>
-- Writing apps, in this folder: [sdk/docs/app-guide.md](sdk/docs/app-guide.md)
-- How the firmware is built: [sdk/docs/ota.md](sdk/docs/ota.md)
-- About the watch's speaker: [sdk/docs/speaker-tuning.md](sdk/docs/speaker-tuning.md)
