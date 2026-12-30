@@ -18,7 +18,7 @@ mod device {
     cmf_wp2_app::app_features!(cmf_wp2_app::FACE); // it stays the watch face if Xenoshift was
 
     /// Id (4 bytes), then the sounds, one after the other (studio/emit.mjs).
-    static DATA: &[u8] = include_bytes!(concat!("../", env!("WP2_PACK"), ".bin")); // sounds, aliens, aliens2 or aliens3
+    static DATA: &[u8] = include_bytes!(concat!("../", env!("WP2_PACK"), ".bin")); // sounds, aliens, aliens2, aliens3 or extra
     const FILE: &str = concat!(env!("WP2_PACK"), ".bin");
 
     fn what() -> &'static str {
@@ -26,6 +26,7 @@ mod device {
             "aliens" => "ALIENS 1",
             "aliens2" => "ALIENS 2",
             "aliens3" => "ALIENS 3",
+            "extra" => "SHAPES",
             _ => "SOUNDS",
         }
     }

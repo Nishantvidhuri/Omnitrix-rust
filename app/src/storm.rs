@@ -185,7 +185,7 @@ const STAR_DIAL: Dial = Dial { rings: [(233, 9), (201, 6), (0, 0)], long: (198, 
 pub fn star_row(line: &mut [u16], y: i32, t: u32) {
     let ms = t as i32 * STEP_MS as i32;
     line.fill(0);
-    let (sky, turn) = (part(ms, 950, 1050), ms * 65536 / 48000);
+    let (sky, turn) = (part(ms, 950, 1050), ms % 48000 * 4096 / 3000);
     let at = |r: i32, angle: i32| {
         let p = polar(r * (112 + sky * 9 / 16) / 256, (angle & 0xFFFF) as u16);
         (p.0, p.1)

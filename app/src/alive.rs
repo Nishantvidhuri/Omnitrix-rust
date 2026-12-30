@@ -1,9 +1,13 @@
 //! What an alien does while it stands there selected: the GIFs' animations, glowing eyes, and after
 //! dark only the eyes. A `Look` is one moment of that; `ms` counts from when the alien appeared.
 use crate::{chill, echo, jet, storm};
-use crate::clips::{ALIVE, ALIEN_X, BRAINSTORM, CHROMASTONE, ECHO as DRAWING, FLASH, GOOP, ICE_RING, JET, NIGHT_EYES, SPIDERMONKEY, TITAN};
-use crate::logic::REST_MS;
-use crate::sprites::{FORMS, SIDE};
+use crate::chill::Art;
+use crate::clips::{ALIVE, ALIEN_X, BRAINSTORM, CHROMASTONE, ECHO as DRAWING, FLASH, GOOP, ICE_RING, JET, SPIDERMONKEY, TITAN};
+use crate::logic::rest_ms;
+use crate::settings;
+#[cfg(test)]
+use crate::sprites::FORMS;
+use crate::sprites::SIDE;
 use crate::view::{self, BAND, SCREEN, cover, mix};
 use cmf_wp2_ui::haptic::Pattern;
 use cmf_wp2_ui::motion::isqrt;
@@ -39,7 +43,7 @@ pub const HEARTS: [Pattern; 9] = [
 pub const HEART_MS: u32 = 3000;
 
 pub fn is_night(hour: u8) -> bool {
-    NIGHT_EYES && !(6..20).contains(&hour)
+    settings::on(settings::NIGHT) && !(6..20).contains(&hour)
 }
 
 pub struct Look {
@@ -66,7 +70,10 @@ pub fn noise(i: u32) -> u32 {
 
 impl Look {
     pub fn new(at: usize, ms: u32, night: bool) -> Look {
-        let ms = ms.min(REST_MS);
+        Look::when(at, ms.min(rest_ms()), night)
+    }
+
+    fn when(at: usize, ms: u32, night: bool) -> Look {
         let (what, eyes) = ALIVE.get(at.wrapping_sub(1)).copied().unwrap_or_default();
         // one without glowing eyes stays as he is after dark
         let night = night && eyes[0][2] > 0;
@@ -80,7 +87,7 @@ impl Look {
             BRAIN => BRAINSTORM,
             STAR => ALIEN_X,
             WEB => SPIDERMONKEY,
-            _ => &[1],
+            _ => Art::Far(0, 1), // needs none
         };
         let what = if own.is_empty() { 0 } else { what };
         let t = match what {
@@ -176,8 +183,7 @@ impl Look {
     fn alien(&self, line: &mut [u16], y: i32, cx: i32, w: i32, h: i32, foot: i32) {
         let row = y - (foot - h);
         if (0..h).contains(&row) {
-            let sp = FORMS[self.at];
-            view::lay(line, sp, row * sp.size / h, cx - w / 2, w, true);
+            view::figure(line, self.at, row, (cx - w / 2, w, h));
         }
     }
 
@@ -239,12 +245,10 @@ mod tests {
         let mut line = [0u16; SCREEN as usize];
         for at in 1..FORMS.len() {
             for night in [false, true] {
-                for ms in (0..REST_MS + 500).step_by(170) {
-                    let l = Look::new(at, ms, night);
+                // the longest stay is a minute
+                for ms in (0..10_500).step_by(170).chain((10_500..60_500).step_by(1130)) {
+                    let l = Look::when(at, ms, night);
                     (-1..=SCREEN).for_each(|y| l.row(&mut line, y));
-                    if !view::lives(at) {
-                        continue; // no animation and no eyes
-                    }
                     let (a, b) = l.eyes();
                     assert!(0 <= a && a < b && b <= SCREEN);
                 }
@@ -268,6 +272,20 @@ mod tests {
         time("wave", &mut |l, y| view::wave_row(l, y, 900, 1500, |l| view::face_row(l, y, 0)));
         time("slide", &mut |l, y| view::scene_row(l, y, &[(1, -90), (2, 200)]));
         time("rise", &mut |l, y| { view::scene_row(l, y, &[]); view::rising_row(l, y, 2, 12, 0x1DE7) });
+        let mut dial = crate::dial::Dial::new(100, 0);
+        dial.crown(-1, 1000);
+        let look = dial.look(1060, crate::logic::Text::word(""));
+        time("dial", &mut |l, y| look.row(l, y));
+        dial.press(None, 3000);
+        let look = dial.look(4000, crate::logic::Text::word(""));
+        time("gauge", &mut |l, y| look.row(l, y));
+        let core = |icon| crate::disk::Core { lit: 40, spin: 9000, ..crate::disk::Core::new(icon, FLASH) };
+        let mut tool = crate::tools::Look { core: core(12), value: crate::logic::Text::word("12:34 5"), under: "PER MINUTE", number: crate::logic::Text::word(""), does: [""; 2], alone: false, trace: Some(20), plays: Some(100), song: crate::phone::Song { title: crate::phone::Line::of(b"A LONG TITLE THAT GOES TO AND FRO"), ..crate::phone::Song::NONE }, named: 3000 };
+        time("pulse", &mut |l, y| tool.row(l, y));
+        (tool.core, tool.trace) = (core(14), None);
+        time("watch", &mut |l, y| tool.row(l, y));
+        tool.core = core(16);
+        time("music", &mut |l, y| tool.row(l, y));
         time("fade", &mut |l, y| { view::face_row(l, y, 3); view::cover(l, FLASH, 12) });
         for (name, at, ms) in [("echo", 2, 1000), ("rings", 2, 3000), ("ice", 4, 2700), ("goop", 8, 2700), ("monkey", 9, 3000), ("fly", 3, 500), ("chroma", 5, 2300), ("brain", 6, 3000), ("star", 7, 3000), ("grow", 1, 5000)] {
             let look = Look::new(at, ms, false);
@@ -305,7 +323,7 @@ mod tests {
             };
             let (from, to) = Look::new(at, 0, false).band();
             for y in (0..from).chain(to..SCREEN) {
-                for ms in (0..REST_MS).step_by(700) {
+                for ms in (0..rest_ms()).step_by(700) {
                     assert!(row(0, y) == row(ms, y), "{at} {ms} {y}");
                 }
             }
@@ -326,7 +344,7 @@ mod tests {
             assert!(lit > 20 && lit < 2500, "{lit}");
         }
         assert!(!is_night(12) && !is_night(6) && !is_night(19));
-        assert_eq!(is_night(20) && is_night(5), NIGHT_EYES);
+        assert_eq!(is_night(20) && is_night(5), settings::on(settings::NIGHT));
     }
 
     #[test]

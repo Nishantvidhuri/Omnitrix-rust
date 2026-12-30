@@ -192,6 +192,7 @@ pub fn run(sim: &Sim) -> End {
             match k {
                 Key::Escape | Key::B => st.act(Action::Button),
                 Key::P => st.act(Action::Pause),
+                Key::W => st.act(Action::Alarm),
                 Key::A => {
                     let on = !st.aod;
                     st.act(Action::Aod(on));

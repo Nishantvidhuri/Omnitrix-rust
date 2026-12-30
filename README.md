@@ -12,9 +12,15 @@ A crown-controlled transformation app for a real smartwatch, written in Rust. Tu
 - **Cooldown:** blinking red, 20 seconds of rest, then back to normal (switch on **Red ending** in the Studio)
 - **Self-destruct prank:** arm it secretly with the crown, and the next person who picks a creature gets a 10-second countdown
 - **Watch face:** time, date, battery, steps and an always-on screen
+- **Maps:** the next turn, streets and route, sent by the Vela app on an Android phone. Drag to look around, turn the crown to zoom
+- **Menu:** hold the clock for volume, calls, pulse, steps, stopwatch, timer, light, music and settings
+- **Calls:** contacts, recent calls, a round dialer and a screen during the call
+- **Phone messages and song names** in the same style
+- **Reminders** to drink water and to take medicine, with snooze
+- **Charging screen** with the battery level
 - **Studio:** a local web page for adding pictures and sounds, with a simulator
 
-The whole app fits in 128 KB, which is the limit for one app. Longer sounds are kept in the watch's storage.
+The whole app fits in 128 KB, which is the limit for one app. Longer sounds, the creatures' shapes and the icons are kept in the watch's storage.
 
 ## What you need
 
@@ -35,6 +41,14 @@ cd Omnitrix-rust
 
 The first start takes a few minutes. Click to tap, and use the **UP**, **DOWN** and **PRESS** buttons for the crown.
 
+### Try the maps
+
+Close the sample song with its **X**, turn to **MAPS** in the menu and open it. A pretend phone (`tools/demo-phone.py`) starts a made-up drive after a few seconds. While the maps are open, <http://127.0.0.1:4174> lets you choose your own start and destination.
+
+That page sends the places you type to public OpenStreetMap services: Nominatim, OSRM and Overpass. It is meant for trying things out, so please use it lightly.
+
+On a real watch you need an Android phone with [the Vela app from this project](https://github.com/arunk140/esp32-vela/releases/latest). [GUIDE.md](GUIDE.md#7-using-xenoshift) shows how to connect it. iPhones are not supported.
+
 ## Make it your own
 
 ```bash
@@ -43,7 +57,7 @@ The first start takes a few minutes. Click to tap, and use the **UP**, **DOWN** 
 
 This opens the Studio, a web page that runs only on your computer, at <http://localhost:4173>:
 
-![The Studio: sounds, slam strength, effects and the red ending](docs/studio.png)
+![The sounds section of the Studio](docs/studio.png)
 
 | You can change | How |
 |---|---|
@@ -74,6 +88,7 @@ The effects in `app/src/alive.rs` (ice, split, slime, flying and so on) are writ
 | `app/` | The watch app: `no_std` Rust that draws a few rows at a time |
 | `studio/` | The Studio page, its local server and the code that compresses pictures and sounds |
 | `soundpack/` | A helper app that copies long sounds into the watch's storage |
+| `tools/` | The pretend phone for the maps in the simulator |
 | `sdk/` | A copy of the FMC watch app kit, with small changes |
 
 [GUIDE.md](GUIDE.md) goes deeper: the firmware layers, the `.wp2app` file format, and how pictures, animation and sound work.
@@ -81,6 +96,9 @@ The effects in `app/src/alive.rs` (ice, split, slime, flying and so on) are writ
 ## Credits
 
 - [cmf-watch-sdk](https://github.com/fmctools/cmf-watch-sdk) by Egor Kolesnikov and the FMC community, MIT licence. The changes are listed in [sdk/CHANGES.md](sdk/CHANGES.md)
+- The maps speak the protocol of [Vela Nav](https://github.com/arunk140/esp32-vela) by arunk140 and the CMF Tech Community contributors, MIT licence, see [NOTICE.md](NOTICE.md)
+- Menu icons: [Tabler Icons](https://tabler.io/icons) by Paweł Kuna, MIT licence, see [NOTICE.md](NOTICE.md)
+- Map data on the test page: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors
 - Lettering made from the Aileron typeface (CC0)
 - The app kit includes Inter and other fonts under the SIL Open Font License. Their licence texts are next to them
 - Emoji in the app kit: Twemoji, copyright Twitter, Inc and other contributors, [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/)

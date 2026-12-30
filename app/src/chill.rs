@@ -29,6 +29,35 @@ const TY: i32 = 124;
 const GROWN_MS: u32 = 2600;
 const GROW_MS: u32 = 50;
 
+/// A packed drawing: in the app, or in the watch's storage (extra.bin), where it starts and how long it is.
+#[derive(Clone, Copy)]
+pub enum Art {
+    Here(&'static [u8]),
+    Far(u32, u32),
+}
+
+impl Art {
+    pub fn is_empty(&self) -> bool {
+        matches!(self, Art::Here([]) | Art::Far(_, 0))
+    }
+}
+
+/// So much of a stored one is read at a time.
+const PIECE: usize = 1024;
+
+/// The stored bytes at hand: one drawing is unpacked at a time.
+#[cfg(not(test))]
+fn piece() -> &'static mut [u8; PIECE] {
+    static mut AT_HAND: [u8; PIECE] = [0; PIECE];
+    unsafe { &mut *core::ptr::addr_of_mut!(AT_HAND) }
+}
+
+#[cfg(test)]
+fn piece() -> &'static mut [u8; PIECE] {
+    std::thread_local!(static MINE: *mut [u8; PIECE] = std::boxed::Box::leak(std::boxed::Box::new([0; PIECE])));
+    MINE.with(|p| unsafe { &mut **p })
+}
+
 /// What is unpacked.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Has {
@@ -42,11 +71,16 @@ pub enum Has {
     Star,
     Goop,
     Monkey,
+    Drink,
+    Pills,
+    Icons,
+    Boom,
 }
 
 const RING: usize = N * N / 8 + 1;
 /// Room for the largest of them: the drawing.
 const ROOM: usize = TW * TH / 8;
+const _: () = assert!(crate::icons::WIDE * crate::icons::HIGH <= ROOM * 8);
 
 pub struct Work {
     p: [u16; 4096],
@@ -76,7 +110,7 @@ impl Work {
         (self.has, self.done, self.risen) = (Has::Nothing, 0, false);
     }
 
-    fn begin(&mut self, data: &[u8]) {
+    fn begin(&mut self, data: Art) {
         self.p.fill(1024);
         self.key = 0; // the strokes were there
         (self.range, self.code, self.at) = (u32::MAX, 0, 0);
@@ -85,14 +119,26 @@ impl Work {
         }
     }
 
-    fn next(&mut self, data: &[u8]) -> u32 {
+    fn next(&mut self, data: Art) -> u32 {
+        let at = self.at;
         self.at += 1;
-        data.get(self.at - 1).copied().unwrap_or(0) as u32
+        match data {
+            Art::Here(b) => b.get(at).copied().unwrap_or(0) as u32,
+            Art::Far(from, len) if at < len as usize => {
+                if at % PIECE == 0 {
+                    let n = (len as usize - at).min(PIECE);
+                    let got = crate::shapes::read(from + at as u32, &mut piece()[..n]);
+                    piece()[got.min(n)..].fill(0);
+                }
+                piece()[at % PIECE] as u32
+            }
+            _ => 0,
+        }
     }
 
     /// The next bit, as likely as it was before in the same surroundings `c`.
     #[inline(always)]
-    fn bit(&mut self, data: &[u8], c: usize) -> bool {
+    fn bit(&mut self, data: Art, c: usize) -> bool {
         let part = (self.range >> 11) * self.p[c] as u32;
         let on = self.code >= part;
         if on {
@@ -110,7 +156,7 @@ impl Work {
     }
 
     /// Unpacks a drawing to `base`; `over`: its pixels are guessed from the one that was there.
-    fn unpack(&mut self, data: &[u8], base: usize, over: bool, w: usize, h: usize) {
+    fn unpack(&mut self, data: Art, base: usize, over: bool, w: usize, h: usize) {
         // the last two rows, one bit a pixel, with room at both ends
         let (mut one, mut two) = ([0u8; TW + 4], [0u8; TW + 4]);
         for y in 0..h {
@@ -189,7 +235,7 @@ impl Work {
     }
 
     /// Has a drawing ready, `w` wide and `h` high.
-    fn draw(&mut self, has: Has, data: &[u8], w: usize, h: usize) {
+    fn draw(&mut self, has: Has, data: Art, w: usize, h: usize) {
         if self.has != has {
             self.clear();
             self.begin(data);
@@ -327,10 +373,12 @@ pub fn rim(line: &mut [u16], y: i32) {
     }
 }
 
+use crate::{med_art, water_art as art};
+
 /// A drawing: its bytes, width and height, the point in it that is given when it is drawn, and its size of 256.
 pub struct Pic {
     has: Has,
-    data: &'static [u8],
+    data: Art,
     w: i32,
     h: i32,
     mx: i32,
@@ -344,6 +392,8 @@ pub static BRAIN: Pic = Pic { has: Has::Brain, data: BRAINSTORM, w: 288, h: 223,
 
 pub static SLIME: Pic = Pic { has: Has::Goop, data: GOOP, w: 288, h: 288, mx: 144, my: 144, size: 351 };
 pub static MONKEY: Pic = Pic { has: Has::Monkey, data: SPIDERMONKEY, w: 288, h: 293, mx: 144, my: 145, size: 285 };
+pub static DRINK: Pic = Pic { has: Has::Drink, data: crate::clips::DRINK_ART, w: art::W, h: art::H, mx: art::W / 2, my: art::H / 2, size: 256 };
+pub static PILLS: Pic = Pic { has: Has::Pills, data: crate::clips::PILLS_ART, w: med_art::W, h: med_art::H, mx: med_art::W / 2, my: med_art::H / 2, size: 256 };
 /// Alien X: his whole shape, and beside it in the same drawing what is inside his outline.
 pub static STARMAN: [Pic; 2] = [
     Pic { has: Has::Star, data: ALIEN_X, w: 280, h: 283, mx: 70, my: 139, size: 334 },
@@ -351,6 +401,10 @@ pub static STARMAN: [Pic; 2] = [
 ];
 
 impl Pic {
+    pub fn sides(&self) -> (i32, i32) {
+        (self.w, self.h)
+    }
+
     /// Its middle, width, height and the row below it, for the eyes.
     pub fn place(&self, (cx, cy): (i32, i32), size: i32) -> (i32, i32, i32, i32) {
         let px = |v: i32| v * size / 256;
@@ -418,18 +472,66 @@ pub fn titan_row(line: &mut [u16], y: i32, t: u32) {
     }
 }
 
+/// The settings' icons, one bit a pixel.
+pub fn icons() -> Option<&'static [u8]> {
+    work().map(|w| {
+        w.draw(Has::Icons, crate::clips::ICONS_ART, crate::icons::WIDE, crate::icons::HIGH);
+        &w.bits[..]
+    })
+}
+
+/// A part, from one byte to another, of the self-destruct's drawings, which are read as they are.
+pub fn boom((from, to): (usize, usize)) -> &'static [u8] {
+    let Some(w) = work() else { return &[] };
+    if w.has != Has::Boom {
+        w.clear();
+        if let Art::Far(at, len) = crate::clips::BOOM_BITS {
+            let n = (len as usize).min(ROOM);
+            let got = crate::shapes::read(at, &mut w.bits[..n]);
+            w.bits[got.min(n)..n].fill(0);
+        }
+        w.has = Has::Boom;
+    }
+    w.bits.get(from..to).unwrap_or(&[])
+}
+
 static WORK: AtomicPtr<Work> = AtomicPtr::new(core::ptr::null_mut());
 
+/// The same memory holds what is unpacked, or the picker's shapes.
+pub union Shared {
+    work: core::mem::ManuallyDrop<Work>,
+    shapes: core::mem::ManuallyDrop<crate::shapes::Kept>,
+}
+
+const _: () = assert!(size_of::<Shared>() <= size_of::<Work>() + 8);
+#[cfg(not(test))]
+static SHAPES: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// Where to unpack.
-pub fn lend(w: &'static mut Work) {
-    w.clear();
+pub fn lend(s: &'static mut Shared) {
+    let w = (s as *mut Shared).cast::<Work>();
+    unsafe { (*w).clear() };
     WORK.store(w, Ordering::Relaxed);
 }
 
 /// One app thread, and nothing keeps it.
 #[cfg(not(test))]
 fn work() -> Option<&'static mut Work> {
-    unsafe { WORK.load(Ordering::Relaxed).as_mut() }
+    let w = unsafe { WORK.load(Ordering::Relaxed).as_mut() }?;
+    if SHAPES.swap(false, Ordering::Relaxed) {
+        w.clear();
+    }
+    Some(w)
+}
+
+/// The memory as the picker's.
+#[cfg(not(test))]
+pub fn shapes() -> Option<&'static mut crate::shapes::Kept> {
+    let k = unsafe { WORK.load(Ordering::Relaxed).cast::<crate::shapes::Kept>().as_mut() }?;
+    if !SHAPES.swap(true, Ordering::Relaxed) {
+        k.clear();
+    }
+    Some(k)
 }
 
 /// The tests run side by side: each thread has its own.

@@ -32,6 +32,8 @@ pub enum Sound {
     Alarm,
     /// The voice that says it was a joke.
     Joke,
+    /// Time to drink: two drops, each an octave up.
+    Water,
 }
 
 fn inc(hz: u32) -> u32 {
@@ -166,9 +168,10 @@ impl Voice {
         };
         let own = |i: usize| clips::OPEN.get(i).copied().filter(|c| !c.is_empty());
         let (clip, every) = match sound {
+            Sound::Water => (Clip::Made, 1),
             // the alien's own opening sound, else the shared one
             Sound::Shift(i) if own(i).is_some() => (here(own(i).unwrap()), 1),
-            Sound::Shift(_) => (here(clips::SHIFT), clips::EVERY[1]),
+            Sound::Shift(_) => far(clips::SHIFT, clips::EVERY[1]),
             Sound::Cooldown => (there(0), clips::EVERY[2]),
             Sound::AlienChange => far(clips::CHANGE, clips::EVERY[0]),
             Sound::Ready => far(clips::READY, clips::EVERY[3]),
@@ -182,6 +185,18 @@ impl Voice {
             },
         };
         Voice { sound, clip, fetch, part: (&[], 0), every: every as u32, n: 0, before: 0, last: 0, step: 0 }
+    }
+
+    /// How many samples it has given.
+    pub fn at(&self) -> u32 {
+        self.n
+    }
+
+    /// A copy taken earlier goes on, from sample `n` at the earliest.
+    pub fn from(mut self, n: u32) -> Voice {
+        self.part = (&[], 0); // others have used that memory since
+        while self.n < n && self.next().is_some() {}
+        self
     }
 
     fn byte(&mut self, at: u32) -> Option<u8> {
@@ -253,6 +268,7 @@ impl Sound {
             Sound::Shift(_) => 1220,
             Sound::Cooldown => 1180,
             Sound::Ready => 560,
+            Sound::Water => 980,
             Sound::Alarm => COUNT_MS + BANG_MS + 120,
             Sound::Call(_) | Sound::Joke => 0,
         }
@@ -263,8 +279,8 @@ impl Sound {
             Sound::AlienChange => {
                 click(n, 0, 14, 12000) + click(n, 40, 10, 7000) + warble(n, 44, 200, 620, 1450, 8500)
             }
-            Sound::Shift(i) => {
-                let hz = PITCH[i % 6];
+            Sound::Shift(_) => {
+                let hz = PITCH[if let Sound::Shift(i) = self { i % 6 } else { 0 }];
                 let petals = note(n, 0, 130, 659, 6000) + note(n, 75, 130, 880, 5000) + note(n, 150, 150, 1319, 6000);
                 let chord = note(n, 540, 560, hz, 4500) + note(n, 540, 560, hz * 3 / 2, 4000) + note(n, 570, 500, hz * 5 / 2, 3000);
                 petals + sweep(n, 225, 330, 6000) + chord
@@ -278,6 +294,7 @@ impl Sound {
                 let n = n - COUNT_MS * MS;
                 click(n, 0, BANG_MS, 8500) + sink(n, 0, BANG_MS, 900, 500, 4500)
             }
+            Sound::Water => note(n, 0, 110, 740, 7000) + note(n, 90, 260, 1480, 7000) + note(n, 420, 110, 880, 7000) + note(n, 510, 340, 1760, 6500),
             Sound::Ready => note(n, 0, 140, 784, 6000) + note(n, 110, 330, 1175, 7000),
             Sound::Cooldown => {
                 note(n, 0, 120, 1175, 5000) + sink(n, 60, 820, 1500, 520, 7000) + note(n, 860, 200, 523, 6000)
@@ -360,7 +377,7 @@ mod tests {
     #[test]
     fn sounds_are_heard_stay_in_range_and_end_silent() {
         for i in 0..6 {
-            for s in [Sound::AlienChange, Sound::Shift(i), Sound::Cooldown, Sound::Ready, Sound::Alarm] {
+            for s in [Sound::AlienChange, Sound::Shift(i), Sound::Cooldown, Sound::Ready, Sound::Alarm, Sound::Water] {
                 let pcm: Vec<i16> = (0..s.len()).map(|n| s.at(n)).collect();
                 let peak = pcm.iter().map(|v| v.unsigned_abs()).max().unwrap_or(0);
                 assert!((3000..16000).contains(&peak), "{s:?} peak {peak}");
@@ -383,6 +400,7 @@ mod tests {
                         Sound::Shift(_) => format!("transform-{i}"),
                         Sound::Cooldown => "cooldown".into(),
                         Sound::Ready => "ready".into(),
+                        Sound::Water => "water".into(),
                         Sound::Call(_) => "call".into(),
                         Sound::Alarm => "alarm".into(),
                         Sound::Joke => "joke".into(),

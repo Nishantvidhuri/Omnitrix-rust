@@ -8,6 +8,12 @@ pub enum Action {
     Move(i16, i16),
     Crown(i16),
     Button,
+    /// the right swipe: BUTTON from the screen
+    Swipe,
+    /// the battery from now on, as `--battery`
+    Battery(i32),
+    /// the app's alarm is due
+    Alarm,
     Pause,
     /// the always-on display, on or off
     Aod(bool),
@@ -27,7 +33,7 @@ pub fn slam(mg: i16) -> Vec<[i16; 3]> {
 }
 
 /// `t X Y [MS]` touch down, up MS later (80) | `down X Y` | `move X Y` | `up X Y` | `c N` N crown detents, sign = direction |
-/// `b` button | `p` pause/resume toggle | `a 1` `a 0` always-on display | `m TEXT` host message | `mx HEX` binary message | `wait MS` | `shot NAME` |
+/// `b` button | `alarm` the app's alarm is due | `p` pause/resume toggle | `a 1` `a 0` always-on display | `m TEXT` host message | `mx HEX` binary message | `wait MS` | `shot NAME` |
 /// `slam [MG]` a hit on the watch (3000) | `acc X Y Z` the next accelerometer sample in mg |
 /// `gps LAT LON [ALT_M [FIX [SATS]]]` the GPS receiver's position from now (fix 1, 8 satellites; `gps none`: no fix).
 /// Returns the timeline sorted by time; commands after a `t` do not wait for its release.
@@ -62,6 +68,9 @@ pub fn parse(src: &str) -> Result<Vec<(u32, Action)>, String> {
             }
             "c" => out.push((at, Action::Crown(n(0)? as i16))),
             "b" => out.push((at, Action::Button)),
+            "bat" => out.push((at, Action::Battery(crate::battery(rest)?))),
+            "swipe" => out.push((at, Action::Swipe)),
+            "alarm" => out.push((at, Action::Alarm)),
             "p" => out.push((at, Action::Pause)),
             "a" => out.push((at, Action::Aod(n(0)? != 0))),
             "slam" => out.push((at, Action::Accel(slam(if args.is_empty() { 3000 } else { n(0)? as i16 })))),

@@ -41,7 +41,7 @@ pub fn row(line: &mut [u16], y: i32, t: u32) {
         chill::picture(line, y, &JETRAY, (C + dx, C + bob), JETRAY.size, SCREEN, INK);
         cut(line, y, INSIDE);
     }
-    dial(line, y, &DIAL, ms * 65536 / 14000, 1);
+    dial(line, y, &DIAL, ms % 14000 * 65536 / 14000, 1);
 }
 
 #[cfg(test)]
@@ -52,7 +52,7 @@ mod tests {
     fn he_comes_from_the_left_leaves_to_the_right_and_comes_again() {
         let x = |ms: u32| place(ms / STEP_MS).0;
         assert!(x(0) < -350 && x(400) > x(200) && x(1200).abs() < 3 && x(2400) > 40 && x(2720) > 350);
-        assert!(x(2880) < -350 && x(4200).abs() < 3 && x(crate::logic::REST_MS).abs() < 20);
+        assert!(x(2880) < -350 && x(4200).abs() < 3 && x(10_000).abs() < 20);
         assert!((160..1500).step_by(40).all(|ms| x(ms + 40) >= x(ms)));
     }
 

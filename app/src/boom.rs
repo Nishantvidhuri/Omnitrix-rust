@@ -1,19 +1,11 @@
 //! The self-destruct prank: the crown turned one way, back and one way again on the default face or a selected alien arms it, with nothing
-//! on the screen. The next alien, on somebody else's wrist, starts a countdown, a bang, then "just kidding". The same
+//! on the screen. The next alien chosen, on somebody else's wrist, starts a countdown at once instead of its transformation, a bang, then "just kidding". The same
 //! move before that switches it off.
 use crate::logic::Text;
 use crate::clips::{BOOM_ART, BOOM_PIC};
+use crate::chill::boom as stored;
 use crate::view::{self, SCREEN};
 use cmf_wp2_ui::motion::{cos, sin};
-
-/// The armed prank lets the alien stand this long, and speak, but not for ever.
-const STAND_MS: u32 = 2500;
-const SPEAK_MS: u32 = 7000;
-
-/// Does the armed prank go off, `age` after the alien stood there?
-pub fn due(age: u32, speaking: bool) -> bool {
-    age >= if speaking { SPEAK_MS } else { STAND_MS }
-}
 
 /// The secret move: SWINGS turns of the crown, each the other way, with no rest longer than SECRET_MS.
 #[derive(Default)]
@@ -94,7 +86,7 @@ pub fn look(ms: u32) -> u32 {
 }
 
 /// The ring's blocks up to `steps` (WIPES a block, clockwise from the top), around the middle, which turns every second.
-fn ring_row(line: &mut [u16], y: i32, (ink, up, side): (u16, &[u16], &[u16]), digit: u32, steps: u32) {
+fn ring_row(line: &mut [u16], y: i32, (ink, up, side): (u16, &[u8], &[u8]), digit: u32, steps: u32) {
     view::outline_row(line, y, up, ink);
     let c = SCREEN / 2;
     let dy = c - y;
@@ -121,7 +113,7 @@ fn ring_row(line: &mut [u16], y: i32, (ink, up, side): (u16, &[u16], &[u16]), di
 }
 
 /// The picture for the joke, with the words above its shape.
-fn joke_row(line: &mut [u16], y: i32, (ink, frame, top, runs): (u16, &[u16], i32, &[u8])) {
+fn joke_row(line: &mut [u16], y: i32, (ink, frame, top, runs): (u16, &[u8], i32, &[u8])) {
     let mut words = [ink; SCREEN as usize];
     view::small(&mut words, y, 70, "JUST");
     view::small(&mut words, y, 97, "KIDDING");
@@ -164,7 +156,7 @@ pub fn row(line: &mut [u16], y: i32, ms: u32) {
     line.fill(0);
     if let (Some(art), true) = (BOOM_ART, ms < COUNT_MS) {
         let digit = look % 1024 / 64;
-        ring_row(line, y, art, digit, digit * WIPES + look / 1024);
+        ring_row(line, y, (art.0, stored(art.1), stored(art.2)), digit, digit * WIPES + look / 1024);
         // each beep lights it up
         let glow = look % 64 * 3 / 4;
         let mut lit = [art.0];
@@ -179,7 +171,7 @@ pub fn row(line: &mut [u16], y: i32, ms: u32) {
     } else if ms < COUNT_MS + BANG_MS {
         view::cover(line, 0xFFFF, look);
     } else if let Some(pic) = BOOM_PIC {
-        joke_row(line, y, pic);
+        joke_row(line, y, (pic.0, stored(pic.1), pic.2, stored(pic.3)));
     } else {
         line.fill(crate::clips::FLASH);
         // a winking face: one round eye, one closed, and a grin
@@ -235,13 +227,6 @@ mod tests {
                 .collect();
             assert_eq!(blocks, (0..10).map(|b| b < 10 - second).collect::<Vec<_>>(), "second {second}");
         }
-    }
-
-    #[test]
-    fn it_goes_off_after_the_alien_has_spoken() {
-        assert!(!due(STAND_MS - 1, false) && due(STAND_MS, false));
-        assert!(!due(STAND_MS, true) && due(SPEAK_MS, true));
-        assert!(SPEAK_MS < 10_000, "before the shortest stay of an alien ends");
     }
 
     #[test]

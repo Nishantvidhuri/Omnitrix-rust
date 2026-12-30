@@ -1,5 +1,7 @@
 // What the app is doing, with no Api: `cargo test` runs it on the computer.
 
+use crate::settings;
+
 /// Selecting: the screen fades to the colour, rests, then fades into the picture.
 pub const TINT_MS: u32 = 300;
 pub const FADE_FROM_MS: u32 = 1650;
@@ -7,22 +9,34 @@ pub const SHIFT_MS: u32 = 2200;
 /// Without a tap the picker goes back to the face after this long.
 pub const PICK_MS: u32 = 30_000;
 /// The screen stays on with an alien for so long at most, to spare the battery.
+/// Letters we wrote ourselves as text; anything else gives none. The usual check brings a lot of code along.
+pub fn ascii(b: &[u8]) -> &str {
+    // SAFETY: ASCII is UTF-8
+    if b.is_ascii() { unsafe { core::str::from_utf8_unchecked(b) } } else { "" }
+}
+
 pub const AWAKE_MS: u32 = 60_000;
 /// One turn of the crown is one alien, however hard: the next counts after the crown was still for this long.
-const STILL_MS: u32 = 400;
+pub const STILL_MS: u32 = 400;
 /// An alien stays this long, then powers down to the default face over `DROP_MS`.
-pub use crate::clips::HOLD_MS as REST_MS;
+pub fn rest_ms() -> u32 {
+    settings::ms(settings::STAYS)
+}
 /// The red blinks for exactly as long as the cooldown sound, then clears into the default face in red.
 pub use crate::clips::COOLDOWN_MS as BLINK_MS;
 /// The full red stays this long after the last blink.
 pub const FULL_MS: u32 = 1000;
 pub const CLEAR_MS: u32 = 350;
 pub const DROP_MS: u32 = BLINK_MS + FULL_MS + CLEAR_MS;
-/// The default face stays red after an alien, clearing from `COOL_MS` on. For show: a tap or the crown ends it.
-pub const CHARGE_MS: u32 = COOL_MS + WAVE_MS;
+/// The default face stays red after an alien, clearing from `cool_ms` on. For show: a tap or the crown ends it.
+fn charge_ms() -> u32 {
+    cool_ms() + WAVE_MS
+}
 /// The green spreads over the red, a little longer than the sound for it.
 pub const WAVE_MS: u32 = 1500;
-pub const COOL_MS: u32 = 20_000;
+pub fn cool_ms() -> u32 {
+    settings::ms(settings::COOLDOWN)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode {
@@ -86,6 +100,12 @@ impl Model {
         Did::Stepped
     }
 
+    /// A twist of the ring or a finger sliding around it: each one counts, however soon after the last.
+    pub fn dial(&mut self, step: i16, now: u32) -> Did {
+        self.turned = None;
+        self.crown(step, now)
+    }
+
     /// What the last turn led to is drawn. Clicks of that turn waited meanwhile, so the crown's rest counts from here.
     pub fn drawn(&mut self, now: u32) {
         self.turned = self.turned.map(|_| now);
@@ -95,10 +115,10 @@ impl Model {
     pub fn tap(&mut self, now: u32) -> Did {
         if self.mode == Mode::Drop || (self.mode == Mode::Face && self.charging) {
             // the green spreads at once; a tap while it does skips that too
-            let spreads = self.mode == Mode::Drop || now.wrapping_sub(self.since) < COOL_MS;
+            let spreads = self.mode == Mode::Drop || now.wrapping_sub(self.since) < cool_ms();
             self.settle();
             self.charging = spreads;
-            self.since = if spreads { now.wrapping_sub(COOL_MS) } else { now };
+            self.since = if spreads { now.wrapping_sub(cool_ms()) } else { now };
             return Did::Left;
         }
         self.mode = match self.mode {
@@ -133,6 +153,11 @@ impl Model {
         Did::Left
     }
 
+    /// How long the picker stays without a turn.
+    pub fn pick_ms(&self) -> u32 {
+        PICK_MS
+    }
+
     /// Does the screen stay on for the aliens: all the time in the picker, and with the one selected?
     pub fn awake(&self, now: u32) -> bool {
         self.mode == Mode::Pick || self.mode == Mode::Face && self.form != 0 && now.wrapping_sub(self.since) < AWAKE_MS
@@ -148,13 +173,13 @@ impl Model {
                 self.since = now;
                 true
             }
-            Mode::Pick if age >= PICK_MS => {
+            Mode::Pick if age >= self.pick_ms() => {
                 (self.form, self.pick) = (0, 0);
                 self.mode = Mode::Face;
                 self.since = now;
                 true
             }
-            Mode::Face if self.form != 0 && age >= REST_MS => {
+            Mode::Face if self.form != 0 && age >= rest_ms() => {
                 self.mode = Mode::Drop;
                 self.since = now;
                 if !self.animate {
@@ -162,7 +187,7 @@ impl Model {
                 }
                 true
             }
-            Mode::Face if self.charging && age >= CHARGE_MS => {
+            Mode::Face if self.charging && age >= charge_ms() => {
                 self.charging = false;
                 true
             }
@@ -234,19 +259,85 @@ impl Touch {
     }
 }
 
-/// How long the brightness and volume screens stay after the last turn.
-pub const TUNE_MS: u32 = 4000;
-
-/// What the crown sets once a finger has rested on the default face; the next press or tap goes on.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Page {
-    Brightness,
-    Volume,
+/// A finger sliding around the edge of the screen turns the ring: so far of a step, in 1/1024 of the radius. A swipe to
+/// the left or right anywhere else is a step too.
+#[derive(Default)]
+pub struct Rim {
+    /// Where the finger came down, until it has swiped.
+    from: Option<(i32, i32)>,
+    at: Option<(i32, i32)>,
+    gone: i32,
+    /// Has this touch moved the ring? Then the watch's own swipe means nothing.
+    pub spun: bool,
 }
 
-impl Page {
-    pub fn next(self) -> Option<Page> {
-        (self == Page::Brightness).then_some(Page::Volume)
+/// The first step comes after 30 degrees, the next ones 50 apart.
+const FIRST: i32 = 530;
+const NOTCH: i32 = 890;
+
+impl Rim {
+    pub fn down(&mut self, x: i16, y: i16) {
+        self.at = Self::edge(x, y, 165).filter(|_| cfg!(test) || settings::on(settings::SLIDE));
+        self.from = Some((x as i32, y as i32)).filter(|_| cfg!(test) || settings::on(settings::SWIPE));
+        (self.gone, self.spun) = (0, false);
+    }
+
+    /// Close to the edge: a finger on the ring, not a tap on the alien.
+    pub fn on(x: i16, y: i16) -> bool {
+        Self::edge(x, y, 185).is_some()
+    }
+
+    /// 1 a step clockwise, -1 the other way.
+    pub fn moved(&mut self, x: i16, y: i16) -> i16 {
+        let (Some((a, b)), Some((p, q))) = (self.at, Self::edge(x, y, 150)) else {
+            self.at = None; // across the middle it is a swipe
+            return self.swiped(x as i32, y as i32);
+        };
+        self.at = Some((p, q));
+        self.gone += (a * q - b * p) * 1024 / (p * p + q * q);
+        let need = if self.spun { NOTCH } else { FIRST };
+        if self.gone.abs() < need {
+            return 0;
+        }
+        let way = self.gone.signum();
+        self.gone -= way * need;
+        self.spun = true;
+        way as i16
+    }
+
+    /// The finger lifted at `x`, `y`. A quick one has reported next to nothing on its way, so what is left of it counts
+    /// now: one step, if there was none.
+    pub fn lifted(&mut self, x: i16, y: i16) -> i16 {
+        if self.spun {
+            return 0;
+        }
+        let known = y > 2; // some report the first row for every lift
+        let Some((a, b)) = self.at.filter(|_| known) else {
+            return self.swiped(x as i32, if known { y as i32 } else { self.from.map_or(0, |f| f.1) });
+        };
+        let Some((p, q)) = Self::edge(x, y, 150) else { return self.swiped(x as i32, y as i32) };
+        let (cross, dot) = (a * q - b * p, a * p + b * q);
+        if cross.abs() * 1024 < dot * FIRST - self.gone * cross.signum() * dot {
+            return 0;
+        }
+        self.spun = true;
+        cross.signum() as i16
+    }
+
+    /// To the left is the next alien, as if its picture was pulled in. Once for each touch.
+    fn swiped(&mut self, x: i32, y: i32) -> i16 {
+        let Some((x0, y0)) = self.from else { return 0 };
+        let (dx, dy) = (x - x0, y - y0);
+        if self.spun || dx.abs() < 32 || dx.abs() < dy.abs() * 3 / 2 {
+            return 0;
+        }
+        self.spun = true;
+        -dx.signum() as i16
+    }
+
+    fn edge(x: i16, y: i16, from: i32) -> Option<(i32, i32)> {
+        let (x, y) = (x as i32 - 233, y as i32 - 233);
+        (x * x + y * y >= from * from).then_some((x, y))
     }
 }
 
@@ -293,18 +384,18 @@ pub fn clock(hour: u8, minute: u8, twelve: bool, buf: &mut [u8; 5]) -> &str {
     let h = if twelve { (hour + 11) % 12 + 1 } else { hour };
     *buf = [b'0' + h / 10, b'0' + h % 10, b':', b'0' + minute / 10, b'0' + minute % 10];
     let from = usize::from(twelve && h < 10);
-    core::str::from_utf8(&buf[from..]).unwrap_or("")
+    ascii(&buf[from..])
 }
 
 /// A few letters without an allocator.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub struct Text {
     buf: [u8; 10],
     len: usize,
 }
 
 impl Text {
-    fn put(&mut self, s: &[u8]) {
+    pub fn put(&mut self, s: &[u8]) {
         for &b in s {
             if self.len < self.buf.len() {
                 self.buf[self.len] = b;
@@ -328,13 +419,50 @@ impl Text {
         t
     }
 
+    /// Steps to walk a day.
+    pub fn goal(n: u32) -> Text {
+        let mut t = Text::word("GOAL ");
+        t.put(Text::number(n).str().as_bytes());
+        t
+    }
+
+    /// Another number, small behind it.
+    pub fn add(&mut self, n: u32) {
+        self.put(b" ");
+        self.put(Text::number(n).str().as_bytes());
+    }
+
     pub fn percent(n: u8) -> Text {
         let mut t = Text::number(n.min(100) as u32);
         t.put(b"%");
         t
     }
 
-    /// `SAT DEC 26`; `weekday` 0 is Sunday.
+    pub fn word(w: &str) -> Text {
+        let mut t = Text::default();
+        t.put(w.as_bytes());
+        t
+    }
+
+    pub fn seconds(n: u32) -> Text {
+        let mut t = Text::number(n);
+        t.put(b" S");
+        t
+    }
+
+    pub fn minutes(n: u32) -> Text {
+        let mut t = Text::number(n);
+        t.put(b" M");
+        t
+    }
+
+    pub fn pair(a: u32, b: u32) -> Text {
+        let mut t = Text::number(a.min(999));
+        t.put(b" ");
+        t.put(Text::number(b.min(999)).str().as_bytes());
+        t
+    }
+
     pub fn date(weekday: u8, day: u8, month: u8) -> Text {
         const DAYS: &[u8; 21] = b"SUNMONTUEWEDTHUFRISAT";
         const MONTHS: &[u8; 36] = b"JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC";
@@ -349,7 +477,7 @@ impl Text {
     }
 
     pub fn str(&self) -> &str {
-        core::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
+        ascii(&self.buf[..self.len])
     }
 }
 
@@ -360,21 +488,6 @@ pub struct Info {
     /// Percent, and whether it is charging.
     pub battery: Option<(u8, bool)>,
     pub steps: Option<u32>,
-}
-
-/// Two crown presses within this time leave the app.
-pub const TWICE_MS: u32 = 450;
-
-#[derive(Default)]
-pub struct Presses(Option<u32>);
-
-impl Presses {
-    /// A crown press; `true` when it is the second of two quick ones.
-    pub fn twice(&mut self, now: u32) -> bool {
-        let twice = self.0.is_some_and(|last| now.wrapping_sub(last) < TWICE_MS);
-        self.0 = (!twice).then_some(now);
-        twice
-    }
 }
 
 #[cfg(test)]
@@ -474,12 +587,12 @@ mod tests {
         (m.animate, m.select) = (false, false);
         m.tap(0);
         assert_eq!((m.tap(10), m.mode, m.form), (Did::Shifting, Mode::Face, 1));
-        assert!(!m.tick(REST_MS + 9));
-        assert!(m.tick(REST_MS + 10));
+        assert!(!m.tick(rest_ms() + 9));
+        assert!(m.tick(rest_ms() + 10));
         assert_eq!((m.mode, m.form, m.charging), (Mode::Face, 0, false));
-        m.tap(REST_MS * 2);
-        m.tap(REST_MS * 2 + 1);
-        assert_eq!((m.tap(REST_MS * 2 + 5), m.mode, m.form), (Did::Dropping, Mode::Face, 0));
+        m.tap(rest_ms() * 2);
+        m.tap(rest_ms() * 2 + 1);
+        assert_eq!((m.tap(rest_ms() * 2 + 5), m.mode, m.form), (Did::Dropping, Mode::Face, 0));
     }
 
     #[test]
@@ -512,16 +625,6 @@ mod tests {
         assert!(!t.held(9000));
         assert_eq!((louder(50, 1), louder(98, 1), louder(3, -1)), (55, 100, 0));
         assert_eq!((brighter(100, -1), brighter(25, -9), brighter(95, 4)), (95, 20, 100));
-        assert_eq!((Page::Brightness.next(), Page::Volume.next()), (Some(Page::Volume), None));
-    }
-
-    #[test]
-    fn only_two_quick_presses_leave() {
-        let mut p = Presses::default();
-        assert!(!p.twice(u32::MAX - 100));
-        assert!(p.twice(200));
-        assert!(!p.twice(300));
-        assert!(!p.twice(300 + TWICE_MS));
     }
 
     #[test]
@@ -573,13 +676,13 @@ mod tests {
     #[test]
     fn a_creature_powers_down_to_the_symbol() {
         let mut m = Model::new(2, 6);
-        assert!(!m.tick(REST_MS - 1));
-        assert!(m.tick(REST_MS));
-        assert_eq!((m.mode, m.crown(1, REST_MS)), (Mode::Drop, Did::Nothing));
-        assert!(m.tick(REST_MS + DROP_MS));
+        assert!(!m.tick(rest_ms() - 1));
+        assert!(m.tick(rest_ms()));
+        assert_eq!((m.mode, m.crown(1, rest_ms())), (Mode::Drop, Did::Nothing));
+        assert!(m.tick(rest_ms() + DROP_MS));
         assert_eq!((m.mode, m.form, m.pick), (Mode::Face, 0, 0));
-        assert!(m.charging && m.tick(REST_MS * 5)); // the recharge ends once
-        assert!(!m.tick(REST_MS * 5));
+        assert!(m.charging && m.tick(rest_ms() * 5)); // the recharge ends once
+        assert!(!m.tick(rest_ms() * 5));
     }
 
     #[test]
@@ -603,11 +706,11 @@ mod tests {
     #[test]
     fn an_alien_runs_out_blinks_and_recharges() {
         let mut m = Model::new(3, 6);
-        assert!(!m.tick(REST_MS - 1) && m.tick(REST_MS));
-        assert!(!m.tick(REST_MS + BLINK_MS) && m.tick(REST_MS + DROP_MS));
+        assert!(!m.tick(rest_ms() - 1) && m.tick(rest_ms()));
+        assert!(!m.tick(rest_ms() + BLINK_MS) && m.tick(rest_ms() + DROP_MS));
         assert!(m.charging && m.form == 0);
-        assert!(m.tick(REST_MS + DROP_MS + CHARGE_MS) && !m.charging);
-        assert!(!m.tick(REST_MS * 3));
+        assert!(m.tick(rest_ms() + DROP_MS + charge_ms()) && !m.charging);
+        assert!(!m.tick(rest_ms() * 3));
     }
 
     #[test]
@@ -616,7 +719,7 @@ mod tests {
         assert_eq!((m.tap(50), m.mode), (Did::Dropping, Mode::Drop));
         assert!(m.tick(50 + DROP_MS));
         assert_eq!((m.mode, m.form, m.pick), (Mode::Face, 0, 0));
-        assert!(m.tick(50 + DROP_MS + CHARGE_MS) && !m.charging); // green again
+        assert!(m.tick(50 + DROP_MS + charge_ms()) && !m.charging); // green again
         assert_eq!((m.tap(9000), m.mode, m.pick), (Did::Stepped, Mode::Pick, 1)); // opens the picker
         assert_eq!((m.tap(9100), m.mode), (Did::Shifting, Mode::Shift));
     }
@@ -646,5 +749,83 @@ mod tests {
         assert_eq!(clock(9, 5, false, &mut b), "09:05");
         assert_eq!(clock(0, 0, true, &mut b), "12:00");
         assert_eq!(clock(21, 7, true, &mut b), "9:07");
+    }
+
+    fn slide(from: i32, to: i32, r: f32) -> i32 {
+        let at = |d: i32| { let a = (d as f32).to_radians(); ((233.0 + r * a.cos()) as i16, (233.0 + r * a.sin()) as i16) };
+        let (mut rim, mut d, mut sum) = (Rim::default(), from, 0);
+        rim.down(at(d).0, at(d).1);
+        while d != to {
+            d += (to - d).clamp(-7, 7);
+            sum += rim.moved(at(d).0, at(d).1) as i32;
+        }
+        sum
+    }
+
+    #[test]
+    fn a_finger_around_the_edge_steps_both_ways() {
+        for start in [0, 100, 200, 300] {
+            assert!((7..=8).contains(&slide(start, start + 360, 215.0)));
+            assert!((-8..=-7).contains(&slide(start, start - 360, 180.0)));
+        }
+        assert_eq!(slide(0, 25, 215.0), 0, "a touch that rolls is no step");
+        assert!(Rim::on(20, 233) && Rim::on(233, 440) && !Rim::on(233, 233) && !Rim::on(120, 120));
+        assert!(slide(0, 360, 90.0).abs() <= 1, "in the middle it is a swipe at most");
+    }
+
+    #[test]
+    fn every_step_of_the_dial_counts_and_only_in_the_picker() {
+        let mut m = Model::new(0, 11);
+        assert_eq!(m.dial(1, 5), Did::Nothing);
+        m.tap(10);
+        for t in 0..10 {
+            assert_eq!(m.dial(1, 20 + t), Did::Stepped);
+        }
+        assert_eq!(m.pick, 1, "all the way around");
+        m.dial(-1, 40);
+        assert_eq!(m.pick, 10);
+    }
+
+    #[test]
+    fn without_moves_the_lift_tells_the_way() {
+        let go = |a: (i16, i16), b: (i16, i16)| {
+            let mut r = Rim::default();
+            r.down(a.0, a.1);
+            r.lifted(b.0, b.1)
+        };
+        assert_eq!((go((233, 20), (440, 200)), go((440, 200), (233, 20))), (1, -1), "along the edge");
+        assert_eq!((go((25, 233), (100, 60)), go((233, 445), (420, 330))), (1, -1));
+        assert_eq!((go((330, 233), (150, 240)), go((150, 233), (330, 220))), (1, -1), "a swipe");
+        assert_eq!((go((330, 233), (150, 0)), go((330, 233), (335, 0))), (1, 0), "a lift without its row");
+        assert_eq!((go((233, 233), (240, 238)), go((445, 233), (440, 250)), go((233, 150), (240, 350))), (0, 0, 0), "taps, down");
+    }
+
+    #[test]
+    fn a_quick_finger_counts_at_the_lift_and_only_once() {
+        let go = |a: (i16, i16), moves: &[(i16, i16)], b: (i16, i16)| {
+            let mut r = Rim::default();
+            r.down(a.0, a.1);
+            moves.iter().map(|p| r.moved(p.0, p.1)).sum::<i16>() + r.lifted(b.0, b.1)
+        };
+        assert_eq!(go((330, 233), &[(322, 234)], (150, 240)), 1);
+        assert_eq!(go((330, 233), &[(322, 234), (250, 236)], (150, 240)), 1);
+        assert_eq!(go((150, 233), &[], (330, 233)), -1);
+        assert_eq!(go((233, 20), &[(250, 21)], (440, 200)), 1, "around the edge");
+        assert_eq!(go((440, 200), &[(438, 190)], (233, 20)), -1);
+        assert_eq!(go((440, 233), &[(438, 240)], (437, 250)), 0, "a touch on the edge");
+    }
+
+    #[test]
+    fn a_swipe_is_one_step_and_a_scroll_is_none() {
+        let go = |points: &[(i16, i16)]| {
+            let mut r = Rim::default();
+            r.down(points[0].0, points[0].1);
+            points[1..].iter().map(|p| r.moved(p.0, p.1)).sum::<i16>()
+        };
+        assert_eq!(go(&[(330, 233), (300, 235), (270, 236), (200, 240), (100, 240)]), 1, "to the left: the next one");
+        assert_eq!(go(&[(150, 233), (180, 233), (260, 230), (350, 230)]), -1);
+        assert_eq!(go(&[(455, 233), (420, 233), (340, 233), (200, 233)]), 1, "from the edge inwards");
+        assert_eq!(go(&[(233, 120), (240, 200), (250, 330)]), 0, "down");
+        assert_eq!(go(&[(233, 233), (250, 240), (262, 236)]), 0, "a tap that rolls");
     }
 }

@@ -118,9 +118,10 @@ Build your own files first ([section 8](#8-making-your-own-version-in-the-studio
 | 2 | `aliens-vN.wp2app` | **ALIENS 1 SAVED** |
 | 3 | `aliens2-vN.wp2app` | **ALIENS 2 SAVED** |
 | 4 | `aliens3-vN.wp2app` | **ALIENS 3 SAVED** |
-| 5 | `omnitrix-vN.wp2app` | The default screen |
+| 5 | `shapes-vN.wp2app` | **SHAPES SAVED** |
+| 6 | `omnitrix-vN.wp2app` | The default screen |
 
-Files 1 to 4 only exist if you added sounds that need them. With the sample content you install only `omnitrix`.
+Files 1 to 4 only exist if you added sounds that need them. With the sample content you install only `shapes` and `omnitrix`.
 
 **For each file**
 
@@ -140,15 +141,24 @@ All the files show up as "xenoshift", and each replaces the one before it. That'
 |---|---|---|
 | Default screen | Tap, or press the crown | The aliens open, starting with the first |
 | Default screen | Turn the crown | Nothing |
-| Default screen | Hold a finger on it | Brightness. Turn the crown to change it, and press for volume |
+| Default screen | Hold a finger on it for a moment | The menu, a dial of icons with VOLUME on top. While the phone plays something, Music opens first; close it for the menu |
 | Aliens | Turn the crown | One alien per turn: up for the next, down for the one before |
+| Aliens | Run a finger along the ridges of the metal ring for about half a second | The next alien, always forward. RING RUB in the settings sets how sensitive it is: OFF, LOW, MID or HIGH |
+| Aliens | Slide a finger around the edge of the glass (off until you switch on GLASS SLIDE) | Clockwise for the next alien, anticlockwise for the one before, about seven steps for a full circle. A touch on the edge never selects an alien; tap in the middle for that |
+| Aliens | Swipe left or right across the middle (off until you switch on GLASS SWIPE) | Left for the next alien, right for the one before |
+| Any | Nothing: every 90 minutes a DRINK WATER picture comes by itself, buzzing for a minute and with a sound, also while the app is closed | Tap or press the crown to close it. None between 22:00 and 8:00. WATER in the settings: OFF, 30, 60, 90 or 120 minutes. After a restart of the watch, open the app once |
+| Any | Nothing: at 10:00 and 22:00 the MEDS picture comes by itself and buzzes for a minute | Tap it, then TAKEN, or snooze for 10 M, 30 M or 1 H. The crown snoozes for 10 minutes. Without an answer it comes back every 10 minutes for an hour. MEDS in the settings switches it off |
+| The menu | Turn the crown, then press it or tap | Turn the crown to choose, press it or tap to open: volume, calls, maps, pulse, steps, stopwatch, timer, light, music (for the phone; the crown changes its volume) and, as the last tool, settings. The X closes it. A running timer goes on when the screen is off or the app is closed |
+| Tools menu | Open settings | The settings, another dial of icons: brightness, cooldown, how long an alien stays, water, meds, slam, ring rub, night eyes, vibration, glass slide, glass swipe and exit app. Turn the crown to choose, press it or tap to open, turn it to change the value, press or tap to go back. The X goes back to the tools; 20 seconds without a touch close it. Everything is kept |
 | Aliens | Tap | The alien transforms, then its own voice plays |
 | Aliens | Press the crown | Back to the default screen |
 | Transformed alien | Tap, or press the crown | The cooldown sound plays and the screen blinks red |
 | Alien picker | Hit the screen with your palm | Transforms into the alien, like a tap. The palm has to land on the screen, so moving your hand does nothing. Needs an App Loader that shares the motion sensor (the sample motion app in `sdk/sdk/examples/motion-probe` shows whether yours does) |
-| Default screen or a transformed alien | Turn the crown one way, back, and one way again, without a long pause | Secretly arms the self-destruct prank (two short buzzes) or switches it off (one long buzz). The screen does not change. The next alien anyone selects then starts it by itself: a 10-second countdown with a voice and a shrinking red ring, then **JUST KIDDING**. Only a crown press stops it early |
+| Default screen or a transformed alien | Turn the crown one way, back, and one way again, without a long pause | Secretly arms the self-destruct prank (two short buzzes) or switches it off (one long buzz). The screen does not change. When anyone then chooses an alien, it starts at once, without the transformation: a 10-second countdown with a voice and a shrinking red ring, then **JUST KIDDING**. Only a crown press stops it early |
 | Transformed alien | Just watch | Every alien has its own buzz. If you add your own GIF animations, they play here and stay inside the ring. From 8 in the evening to 6 in the morning, only the eyes stay after 5 seconds |
 | Red screen | Tap, or press the crown | The green ring spreads, back to normal |
+
+**Maps** shows the next turn and a route map from the Vela app on an Android phone. Get it from [its releases page](https://github.com/arunk140/esp32-vela/releases/latest); the normal Vela app can't talk to the watch. On the phone, allow **Nearby devices**, then open **Settings > Nav device**, pick the watch and turn on **Show navigation on the watch**. Turn the crown to zoom, drag to look around, press the crown to leave. iPhones are not supported. The way the phone and the watch talk comes from Vela Nav by arunk140 (MIT licence); see `app/src/maps.rs`.
 
 Without a tap, a transformed alien stays for the time set in the Studio, 10 seconds by default. The red screen lasts 20 seconds and then turns green by itself.
 
@@ -157,9 +167,36 @@ Without a tap, a transformed alien stays for the time set in the Studio, 10 seco
 | | Opened from Custom Apps | Used as the watch face |
 |---|---|---|
 | **Crown press** | Goes to Xenoshift | Opens the watch's app list, so tap to open the aliens |
-| **Two quick crown presses** | Leave Xenoshift | Not available |
+| **Leaving** | Only with **Settings > EXIT APP**. The back swipe and two quick crown presses do nothing. Leave it this way before installing an update | Not available |
 | **Swipe down for the watch's menu** | No | Yes, according to the firmware notes |
 | **Xenoshift's always-on screen** | No | Yes, if always-on display is turned on in the watch's settings |
+
+### The screen stays on
+
+While Xenoshift is open, the screen never turns off, so the always-on screen does not appear. After 20 seconds without a touch the clock dims to half; a touch, the crown or a message brings it back. The first tap or press only lights it up; the next one opens the aliens. This uses much more battery. Switch it off under **Settings > SCREEN ON**.
+
+### Calls
+
+The menu's CALLS opens CONTACTS, RECENT and DIALER. All three are Xenoshift's own screens and use the watch's own lists (up to 30 contacts and the last 20 calls). Turn the crown to choose a name and tap the green one. The dialer is round: the digits are around the edge, CALL is in the center and the X at the bottom deletes a digit; hold 0 for a +. Nothing is called before you tap CALL on the next screen. Nothing else is needed: Xenoshift then shows the call.
+
+- **During a call:** the name or number, CALLING until the other person answers, then the running time. The left button mutes the microphone (red: muted), the right one makes the call louder and starts again at quiet after the loudest, and the large red one hangs up. The crown changes the volume too, and the ring shows it. The watch's own call screen may flash for a moment before.
+- **An incoming call:** it still rings on the watch's own screen, where you answer or reject it. Once you have answered, Xenoshift's call screen takes over.
+- **The watch's own call screen:** a crown press brings it back for the rest of that call, without ending the call. It also comes back by itself when a second person calls.
+- **After the call:** Xenoshift is back on the clock. Reminders and messages that came during the call show then.
+
+### The charging screen
+
+On the charger, the watch's own charging pop-up is closed and an Omnitrix one opens on the clock screen: the percent, the time and a ring that keeps filling up. Glowing energy stands in the diamond as high as the battery is full, with waves, bubbles and lightning around it. It is red at 15 percent or less and says FULL at the end. A tap or a crown press goes to the clock; after 20 seconds without a touch the charging screen comes back. It dims like the clock, and closes when the watch leaves the charger. The original may flash for a moment.
+
+### Phone messages and song names
+
+- **Messages:** when the phone sends one while Xenoshift is open, the watch's plain pop-up is closed and an Omnitrix-style one opens on the clock screen with the app, sender and text. Tap for the next page or to close it; a crown press closes it too. It goes away after 15 seconds. In do not disturb it opens without a buzz. The original may flash for a moment, because an app cannot stop it from opening. If another screen of the watch is in front, the original comes back after about a second.
+- **While you are busy:** in an alien, a tool, the menu, Settings or the volume screen, a message waits and shows when you are back on the clock. If several came, only the newest shows.
+- **Switch them off:** **Settings > MESSAGES**. Then no message shows while Xenoshift is open, neither ours nor the original; read them on the phone.
+- **Music on a hold:** while the phone plays something, holding the clock opens Music first. Press the crown or tap the X for the menu, or keep holding for 2 seconds.
+- **Song names:** the Music tool shows the title and artist of what plays on the phone. Long names slide.
+- Only English letters, numbers and common punctuation can be drawn. A name or message mostly in another script shows as **PLAYING** or **NEW MESSAGE**.
+- Messages are only shown, never saved or sent anywhere by Xenoshift. The memory addresses used belong to watch firmware 1.0.0.73.
 
 ## 8. Making your own version in the Studio
 
@@ -323,6 +360,7 @@ So a sounds file is really a **small helper app**:
 | `aliens` | `aliens.bin` and `aliens.id` |
 | `aliens2` | `aliens2.bin` and `aliens2.id` |
 | `aliens3` (alien voices that did not fit, and the self-destruct voices) | `aliens3.bin` and `aliens3.id` |
+| `shapes` (the transformation sound, the aliens' black shapes, the menu's icons and the reminders' pictures) | `extra.bin` and `extra.id` |
 
 **How do the right files find each other?** Each ID is calculated from the sounds. Xenoshift knows the IDs it was built with. If one is missing or different, it shows **NO SOUNDS** and names the file.
 
@@ -386,6 +424,8 @@ Your volume and brightness are kept in a small save file. They survive updates.
 | **It still can't find it** | Forget the watch in the Mac's Bluetooth settings, quit Chrome completely and restart the watch |
 | **NO SOUNDS** | Install the file it names, open it until it says **SAVED**, then install `omnitrix` again |
 | **NOT SAVED** | Tap to try again. If it keeps failing, storage may be full, so remove apps you don't use |
+| **NO ALIENS** | Install the shapes file, wait for **SHAPES SAVED**, then install `omnitrix` again |
+| **MAPS stays on WAITING FOR YOUR PHONE** | Allow **Nearby devices** for the Vela app, turn on **Show navigation on the watch** in it, and close the FMC page in Chrome |
 | **An old sound still plays** | Check the version FMC showed. The newest `omnitrix` file must be installed last |
 | **Too big for the watch** | Remove an alien or use shorter sounds |
 | **A YouTube sound won't load** | Check that the video is public and not live. If all videos fail, update the tool with the command below |
@@ -412,9 +452,15 @@ studio/.venv/bin/pip install -U yt-dlp yt-dlp-ejs
 | `app/src/view.rs` | Drawing the face and the picker |
 | `app/src/alive.rs`, `chill.rs`, `echo.rs`, `jet.rs`, `storm.rs` | The aliens' animations |
 | `app/src/slam.rs`, `boom.rs` | The slam and the self-destruct prank |
+| `app/src/dial.rs`, `disk.rs`, `tools.rs`, `settings.rs` | The menu, its tools and the settings |
+| `app/src/maps.rs`, `pin.rs` | The maps |
+| `app/src/phone.rs`, `calls.rs` | Messages, song names and calls |
+| `app/src/water.rs`, `power.rs` | The reminders and the charging screen |
 | `app/src/sound.rs` | Sound decoding and the built-in sounds |
 | `app/src/sprites.rs`, `clips.rs` | Made by the Studio. Git ignores them |
-| `app/samples/` | The sample pictures a fresh copy starts with |
+| `studio/sample.json` | The sample creatures a fresh copy starts with |
+| `studio/reminders.py` | Draws the pictures of the two reminders |
+| `tools/` | A pretend phone, so the maps work in the simulator |
 | `soundpack/` | The helper app that saves sounds on the watch |
 | `sdk/` | The watch app kit, with its simulator and documents |
 | `dist/` | Your builds. Git ignores them |

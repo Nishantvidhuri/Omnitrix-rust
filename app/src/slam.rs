@@ -37,7 +37,7 @@ impl Slam {
         for a in samples {
             if let Some(b) = self.last.replace(a) {
                 let sq: u32 = a.iter().zip(b).map(|(&a, b)| (a as i32 - b as i32).clamp(-20_000, 20_000).pow(2) as u32).sum();
-                most = most.max(sq.isqrt() as i32);
+                most = most.max(cmf_wp2_ui::motion::isqrt(sq as i32));
             }
         }
         most

@@ -5,6 +5,8 @@ cd "$(dirname "$0")"; root=$PWD
 export PATH="$HOME/.cargo/bin:$PATH" PYTHONPATH="$root/sdk/src" WP2_ICON="$root/app/icon.wp2icon"
 host=$(rustc -vV | sed -n 's/^host: //p')
 ./setup.sh
+# the shapes file holds the drawings the app reads from the watch's storage; the Studio builds it itself
+ls dist/shapes-*.wp2app >/dev/null 2>&1 || ./build-sounds.sh extra >/dev/null
 log=$(mktemp); trap 'rm -f "$log"' EXIT
 (cd app && cargo test -q --target "$host" --target-dir target/test) >"$log" 2>&1 || { grep -E "^error|panicked|FAILED" -A3 "$log" | head -20; echo "The app's tests failed."; exit 1; }
 grep "test result" "$log"

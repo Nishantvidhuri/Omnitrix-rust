@@ -10,7 +10,19 @@ export function tight(s){const runs=[],rows=[];let prev=null,nib=[];const flush=
     if(prev&&prev.length===e.length&&e.every((v,k)=>Math.abs(v-prev[k])<=6))nib.push(...(e.length?e.map((v,k)=>v-prev[k]+6):[0]));
     else{nib.push(15,e.length/2);for(const v of e){nib.push(v&15,v>>4&15);if(s.size>255)nib.push(v>>8)}}prev=e}
   flush();return{runs,rows}}
-export const spriteBytes=s=>(s.long?tight(s).runs.length:s.runs.length)+2*Math.ceil(s.rows.length/8)+32+40;
+/// A plain shape finer than the screen, for app/src/shapes.rs: `px` is 4 * side square, every other row counts. Each row's
+/// black starts and ends as half bytes: how far each moved since the row above plus 7, or 15 and all anew; the starts of
+/// every eighth row stand in front.
+export function fine(px,side){const W=side*4,nib=[],heads=[];let prev=null;
+  for(let y=0;y<side*2;y++){if(y%8==0){if(nib.length%2)nib.push(0);heads.push(nib.length/2);prev=null}
+    const e=[],o=(y*2)*W*4,q=o+W*4;let c=false;for(let x=0;x<W;x++){const v=px[o+x*4+3]+px[q+x*4+3]>=256;if(v!==c){e.push(x);c=v}}if(c)e.push(W);
+    for(let i=0;i+1<e.length;)if(e[i+1]-e[i]<2)e.splice(i,2);else i++; // dust
+    while(e.length>30){let b=0;for(let k=1;k<e.length-1;k++)if(e[k+1]-e[k]<e[b+1]-e[b])b=k;e.splice(b,2)} // the thinnest part goes
+    if(prev&&prev.length===e.length&&e.every((v,k)=>Math.abs(v-prev[k])<=7))nib.push(...(e.length?e.map((v,k)=>v-prev[k]+7):[0]));
+    else{nib.push(15,e.length/2);for(const v of e)nib.push(v&15,v>>4&15,v>>8)}prev=e}
+  const out=heads.flatMap(h=>[h&255,h>>8]);for(let i=0;i<nib.length;i+=2)out.push(nib[i]|(nib[i+1]||0)<<4);return out}
+export const SHAPE_MOST=10000; // two of them fit into the app's memory at once (shapes.rs)
+export const spriteBytes=s=>s.fine?80:(s.long?tight(s).runs.length:s.runs.length)+2*Math.ceil(s.rows.length/8)+32+40;
 function palette(px,k){ // k colours besides black, by k-means over the colours used
   const cnt=new Map();for(let i=0;i<px.length;i+=4)if(px[i+3]>127){const c=to565(px[i],px[i+1],px[i+2]);if(c)cnt.set(c,(cnt.get(c)||0)+1)}
   const cs=[...cnt].sort((a,b)=>b[1]-a[1]).slice(0,4000).map(([c,n])=>[...from565(c),n]);if(!cs.length)return[];
@@ -90,7 +102,7 @@ export function thin(p,k){if(k===1)return p;const R=12*k,w=[];let sum=0;for(let 
 /// How far each sound of a saved project is thinned out.
 export const everyOf=p=>({change:1,transform:p.transformSlow?2:1,cooldown:p.cooldownSlow?2:1,ready:1,...p.every});
 
-/// This sound lives in the watch's storage, brought there by the sound file; the app only knows where they are.
+/// This sound lives in the watch's storage, brought there by the sound file; the app only knows where it is.
 export const STORED=['cooldown'];
 /// What the sound file can carry.
 export const PACK=112000;

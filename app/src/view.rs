@@ -1,13 +1,14 @@
 // Drawing. One screen buffer, so each part repaints only its own box.
+use crate::shapes;
 use crate::clips::{FLASH, ON_COLOUR};
+use crate::bits::{Bars, EACH, nth};
 use crate::letters::{BIG, Letters, SHOE, SMALL};
-use crate::logic::{Info, Page, Text};
+use crate::logic::{Info, Text};
 use crate::clips::{OPENING, OPENING_INKS, PLAIN_SLATE};
 use crate::sprites::{AFTER, FORMS, SIDE, SLATE, Sprite};
 use cmf_wp2_ui::color::dim565;
 use cmf_wp2_ui::geom::polar;
 use cmf_wp2_ui::motion::{ease_out, isqrt};
-use cmf_wp2_ui::text::{centre, dots_centre};
 use cmf_wp2_ui::{C, ONE, SIZE, Surface};
 
 /// The picture's box under the clock.
@@ -18,13 +19,11 @@ const TIME_Y: i32 = 62;
 /// The time and the date on a default face that is only a picture.
 const CLOCK_Y: i32 = 44;
 const DATE_Y: i32 = 384;
-const DOTS_Y: i32 = 426;
 /// The battery stands left and the steps right, each a picture above its number.
 const LEFT: i32 = 84;
 const ICON_Y: i32 = 201;
 const NUMBER_Y: i32 = 239;
 const SOFT: u16 = 0xD6BA;
-const PITCH: i32 = 5;
 const WHITE: u16 = 0xFFFF;
 const GREY: u16 = 0x8C71;
 const OFF: u16 = 0x2124;
@@ -159,15 +158,35 @@ pub fn rim(s: &mut impl Surface, accent: u16, lit: i32) {
     }
 }
 
+/// A line of the clock's letters in the middle, in capitals.
+fn letters(s: &mut impl Surface, top: i32, text: &str, l: &Letters, c: u16) {
+    let find = |b: u8| l.table.iter().find(|t| t.0 == b.to_ascii_uppercase());
+    let wide = |b: u8| find(b).map_or(l.gap * 2, |t| t.1 as i32) + l.gap;
+    let mut x = C - text.bytes().map(wide).sum::<i32>() / 2;
+    for b in text.bytes() {
+        if let Some(t) = find(b) {
+            let (mut bars, mut y) = (Bars::new(l, t.2), 0);
+            while y < l.height {
+                let high = bars.next();
+                for bar in bars.all() {
+                    s.rect(x + bar[0] as i32, top + y, bar[1] as i32, high, c);
+                }
+                y += high;
+            }
+        }
+        x += wide(b);
+    }
+}
+
 pub fn time(s: &mut impl Surface, text: &str, c: u16) {
-    s.rect(C - 104, TIME_Y, 208, 8 * PITCH, 0);
-    dots_centre(s, C, TIME_Y, text, PITCH, 4, c);
+    s.rect(C - 104, TIME_Y, 208, BIG.height, 0);
+    letters(s, TIME_Y, text, &BIG, c);
 }
 
 /// Name and position under the form, in the picker.
 fn caption(s: &mut impl Surface, pick: usize) {
     s.rect(C - 110, 382, 220, 42, 0);
-    centre(s, C, 382, FORMS[pick].name, WHITE);
+    letters(s, 382, FORMS[pick].name, &SMALL, WHITE);
     let n = FORMS.len() as i32 - 1; // the aliens
     for i in 0..n {
         let on = i + 1 == pick as i32;
@@ -205,7 +224,7 @@ pub fn pick(s: &mut impl Surface, at: usize) {
 /// The always-on screen: few lit pixels.
 pub fn ambient(s: &mut impl Surface, clock: &str) {
     s.rect(0, 0, SIZE, SIZE, 0);
-    dots_centre(s, C, C - 20, clock, PITCH, 3, GREY);
+    letters(s, C - 20, clock, &BIG, GREY);
 }
 
 /// Where the default face, shrunk to 88 % and cut round, has its pixel `v`.
@@ -293,9 +312,17 @@ pub fn scene_row(line: &mut [u16], y: i32, aliens: &[(usize, i32)]) {
 fn stand(line: &mut [u16], y: i32, aliens: &[(usize, i32)]) {
     if (BAND.0..BAND.1).contains(&y) {
         for &(at, dx) in aliens {
-            let sp = FORMS[at];
-            lay(line, sp, (y - BAND.0) * sp.size / SIDE, BAND.0 + dx, SIDE, true);
+            figure(line, at, y - BAND.0, (BAND.0 + dx, SIDE, SIDE));
         }
+    }
+}
+
+/// Row `row` of an alien, `w` wide and `h` high with its left edge at `x0`, over what is there.
+pub fn figure(line: &mut [u16], at: usize, row: i32, (x0, w, h): (i32, i32, i32)) {
+    if shapes::has(at) {
+        shapes::shadow(line, at, row, (x0, w, h), 32);
+    } else {
+        lay(line, FORMS[at], row * FORMS[at].size / h, x0, w, true);
     }
 }
 
@@ -328,7 +355,7 @@ pub fn face_row(line: &mut [u16], y: i32, at: usize) {
 }
 
 /// Row `y` of one line of text around `cx` with its top at `top`: black on bright, `light` on dark.
-fn stamp(line: &mut [u16], y: i32, cx: i32, top: i32, text: &str, l: &Letters, light: u16) {
+pub fn stamp(line: &mut [u16], y: i32, cx: i32, top: i32, text: &str, l: &Letters, light: u16) {
     if !(top..top + l.height).contains(&y) {
         return;
     }
@@ -337,12 +364,11 @@ fn stamp(line: &mut [u16], y: i32, cx: i32, top: i32, text: &str, l: &Letters, l
     let mut x = cx - (text.bytes().map(|b| wide(b) + l.gap).sum::<i32>() - l.gap) / 2;
     for b in text.bytes() {
         if let Some(t) = find(b) {
-            let (mut at, mut row) = (t.2 as usize, top);
-            while y >= row + l.rows[at] as i32 {
-                row += l.rows[at] as i32;
-                at += 2 + 2 * l.rows[at + 1] as usize;
+            let (mut bars, mut left) = (Bars::new(l, t.2), y - top);
+            while left >= 0 {
+                left -= bars.next();
             }
-            for bar in l.rows[at + 2..at + 2 + 2 * l.rows[at + 1] as usize].chunks_exact(2) {
+            for bar in bars.all() {
                 let from = (x + bar[0] as i32).clamp(0, SIZE);
                 let to = (x + (bar[0] + bar[1]) as i32).clamp(0, SIZE);
                 ink(&mut line[from as usize..to.max(from) as usize], light);
@@ -353,7 +379,11 @@ fn stamp(line: &mut [u16], y: i32, cx: i32, top: i32, text: &str, l: &Letters, l
 }
 
 fn wide(text: &str) -> i32 {
-    text.bytes().map(|b| SMALL.table.iter().find(|t| t.0 == b).map_or(SMALL.gap * 2, |t| t.1 as i32) + SMALL.gap).sum()
+    wide_of(text, &SMALL)
+}
+
+pub fn wide_of(text: &str, l: &Letters) -> i32 {
+    text.bytes().map(|b| l.table.iter().find(|t| t.0 == b).map_or(l.gap * 2, |t| t.1 as i32) + l.gap).sum()
 }
 
 /// Row `y` of a line of small letters around `cx`.
@@ -366,15 +396,23 @@ pub fn small(line: &mut [u16], y: i32, top: i32, text: &str) {
     label(line, y, C, top, text);
 }
 
+pub fn word(line: &mut [u16], y: i32, cx: i32, top: i32, text: &str, ink: u16) {
+    stamp(line, y, cx, top, text, &SMALL, ink);
+}
+
 /// Row `y` of text twice that size, if it fits; the row must be of one colour.
 pub fn large(line: &mut [u16], y: i32, top: i32, text: &str) {
     if wide(text) > 205 {
         return small(line, y, top + SMALL.height / 2, text);
     }
+    double(line, y, top, text, line[0], SOFT);
+}
+
+/// The same on a row that is `plain` where the text goes.
+pub fn double(line: &mut [u16], y: i32, top: i32, text: &str, plain: u16, ink: u16) {
     if (top..top + SMALL.height * 2).contains(&y) {
-        let plain = line[0];
         let mut half = [plain; W];
-        stamp(&mut half, top + (y - top) / 2, C / 2, top, text, &SMALL, SOFT);
+        stamp(&mut half, top + (y - top) / 2, C / 2, top, text, &SMALL, ink);
         line.iter_mut().enumerate().filter(|(x, _)| half[x / 2] != plain).for_each(|(x, p)| *p = half[x / 2]);
     }
 }
@@ -447,32 +485,6 @@ pub fn clock_row(line: &mut [u16], y: i32, time: &str, info: &Info) {
     }
 }
 
-/// Where the default face starts to be lit at `percent` volume.
-pub fn level(percent: u8) -> i32 {
-    SIZE * (100 - percent as i32) / 100
-}
-
-/// The rows of the number.
-pub const COUNT: (i32, i32) = (CLOCK_Y, CLOCK_Y + BIG.height);
-
-/// Row `y` of the brightness or volume screen: the default face, lit up to `percent`.
-pub fn tune_row(line: &mut [u16], y: i32, page: Page, percent: u8) {
-    home_row(line, y);
-    if y < level(percent) {
-        line.iter_mut().for_each(|p| *p = dim565(*p, ONE / 5));
-    }
-    stamp(line, y, C, CLOCK_Y, Text::number(percent as u32).str(), &BIG, SOFT);
-    stamp(line, y, C, DATE_Y, if page == Page::Volume { "VOLUME" } else { "BRIGHTNESS" }, &SMALL, SOFT);
-    // which of the two it is
-    for (i, x) in [(Page::Brightness, C - 10), (Page::Volume, C + 10)] {
-        let (r, d) = (if i == page { 5 } else { 2 }, y - DOTS_Y);
-        if d.abs() <= r {
-            let half = cmf_wp2_ui::motion::isqrt(r * r - d * d);
-            ink(&mut line[(x - half) as usize..=(x + half) as usize], SOFT);
-        }
-    }
-}
-
 /// Row `y` of what comes after selecting; a face with a clock is drawn once the colour is gone.
 pub fn after_row(line: &mut [u16], y: i32, at: usize) {
     if bare(at) { face_row(line, y, at) } else { line.fill(0) }
@@ -497,15 +509,14 @@ pub fn before_row(line: &mut [u16], y: i32, at: usize, picking: bool) {
 }
 
 /// Row `y` of an outline drawing (`clips::OPENING`): `ink` between its edges, black elsewhere.
-pub fn outline_row(line: &mut [u16], y: i32, bands: &[u16], ink: u16) {
+pub fn outline_row(line: &mut [u16], y: i32, bands: &[u8], ink: u16) {
     line.fill(0);
     let (mut at, mut first) = (0, 0);
-    while at + 1 < bands.len() {
-        let (last, n) = (bands[at] as i32, bands[at + 1] as usize);
-        let edges = &bands[at + 2..at + 2 + n * 2];
+    while (at + 2) * EACH <= bands.len() * 8 {
+        let (last, n) = (nth(bands, at), nth(bands, at + 1) as usize);
         if y <= last {
             let x = |i: usize| {
-                let (a, b) = (edges[i * 2] as i32, edges[i * 2 + 1] as i32);
+                let (a, b) = (nth(bands, at + 2 + i * 2), nth(bands, at + 3 + i * 2));
                 (a + (b - a) * (y - first) / (last - first).max(1)).clamp(0, SIZE) as usize
             };
             for i in (0..n / 2).map(|i| i * 2) {
@@ -532,7 +543,9 @@ pub fn fading_clock_row(line: &mut [u16], y: i32, time: &str, info: &Info, u: u3
 pub fn rising_row(line: &mut [u16], y: i32, at: usize, u: u32, ink: u16) {
     if PLAIN_SLATE && at < FORMS.len() {
         // the shape is the slate already: only the alien's own pixels change, in colours mixed once
-        if (BAND.0..BAND.1).contains(&y) {
+        if shapes::has(at) {
+            shapes::shadow(line, at, y - BAND.0, (BAND.0, SIDE, SIDE), u);
+        } else if (BAND.0..BAND.1).contains(&y) {
             let sp = FORMS[at];
             let pal = sp.pal.map(|c| mix(ink, c, u));
             each(sp, (y - BAND.0) * sp.size / SIDE, |colour, from, to| {
@@ -844,7 +857,7 @@ mod tests {
     #[test]
     fn outlines_follow_their_edges() {
         // a wedge from 0..466 down to its point at row 100, then nothing
-        let wedge = [100, 2, 0, 233, 466, 233, 465, 0];
+        let wedge = crate::bits::pack(&[100, 2, 0, 233, 466, 233, 465, 0]);
         let row = |y| {
             let mut line = [1u16; W];
             outline_row(&mut line, y, &wedge, 7);

@@ -401,6 +401,9 @@ impl State {
                 }
                 self.input(ev(BUTTON, 0, 0, 0));
             }
+            Action::Battery(b) => self.cfg.battery = b,
+            Action::Swipe => self.input(ev(BUTTON, 1, 0, 0)),
+            Action::Alarm => self.input(ev(wp2_core::events::ALARM, 0, 0, 0)),
             Action::Pause => self.set_paused(!self.paused),
             Action::Aod(on) => self.set_aod(on),
             Action::Msg(m) => {
